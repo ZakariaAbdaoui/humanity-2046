@@ -1,0 +1,153 @@
+# HUMANITY 2046
+
+Decentralized interactive museum for **Nuit de l'Info 2026**, answering the national subject (achievements 2006–2046) and the AXOPEN challenge **Débranchez le serveur !**.
+
+Collaborative chat, shared exhibits, game state, and CRDT updates travel over **PeerJS / WebRTC data channels**. A tiny discovery service only maps `sessionId → peerId` presence. Local replicas live in **IndexedDB**.
+
+> Speculative exhibits are clearly labeled and are **not** presented as historical facts.
+
+## 1. Project overview
+
+Visitors explore a catalogue/timeline museum, then create or join a collaborative session to:
+
+- chat peer-to-peer
+- contribute shared future inventions
+- play a cooperative memory-card game
+- disconnect, restore from local storage, and merge with returning peers
+
+## 2. National subject
+
+Museum of humanity’s path from 2006 to 2046, mixing documented milestones and educational speculative futures after a fictional 2026→2046 time incident.
+
+## 3. AXOPEN interpretation
+
+See [`docs/challenge-compliance.md`](docs/challenge-compliance.md). Core rule: **application collaboration is not relayed by our backend**.
+
+## 4. Implemented functionality
+
+| Feature | Status |
+|---|---|
+| Catalogue + timeline + exhibit detail | Implemented |
+| Historical vs speculative labeling | Implemented |
+| Session create / invite / join | Implemented |
+| PeerJS mesh + deterministic dial | Implemented |
+| Ephemeral discovery (presence only) | Implemented |
+| Yjs sync over PeerJS adapter | Implemented |
+| IndexedDB persistence (`y-indexeddb`) | Implemented |
+| P2P chat (via shared Yjs doc) | Implemented |
+| Shared exhibit contributions | Implemented |
+| Cooperative memory cards | Implemented |
+| Local archives export/import | Implemented |
+| Accessibility settings + keyboard cards | Basic |
+| Multi-device jury demo measurements | Pending live run |
+| User photo chunk transfer | Planned |
+| TURN / self-hosted PeerServer prod | Configurable / pending |
+
+## 5. Technology stack
+
+React 19, TypeScript, Vite, Tailwind CSS v4, React Router, PeerJS, Yjs, y-indexeddb, Zod, Vitest, Express (discovery only).
+
+## 6–14. Architecture deep dive
+
+- Architecture: [`docs/architecture.md`](docs/architecture.md)
+- Protocol: [`docs/protocol.md`](docs/protocol.md)
+- Recovery scenarios A–G: [`docs/recovery.md`](docs/recovery.md)
+- Team contracts: [`docs/team-contracts.md`](docs/team-contracts.md)
+- Backlog: [`docs/backlog.md`](docs/backlog.md)
+
+### PeerJS integration
+
+`PeerManager` wraps `peerjs` `Peer` + `DataConnection` (`reliable: true`). Message framing supports JSON envelopes and binary frames for Yjs updates. Lexicographic peer-id rule avoids duplicate dials.
+
+### Distributed state
+
+`YjsPeerAdapter` exchanges `STATE_VECTOR` / `SYNC_RESPONSE` / `CRDT_UPDATE` over PeerJS. We do **not** use `y-webrtc`.
+
+### Discovery
+
+`infrastructure/discovery/server.mjs` — announce / list / leave. TTL heartbeats. Rejects bodies containing collaborative payload keys.
+
+### Persistence
+
+Session index + identity in IndexedDB; Yjs updates via `y-indexeddb`; export/import JSON backups.
+
+## 15. Infrastructure justification
+
+| Piece | Why |
+|---|---|
+| Static SPA | Serves museum UI/assets |
+| PeerServer (cloud default) | WebRTC signaling only |
+| Discovery `:8787` | Stable `sessionId` ≠ volatile `peerId` |
+| IndexedDB | Local-first ownership |
+
+No central DB for chat/game/exhibits.
+
+## 16. Security & privacy limitations
+
+WebRTC encrypts transport, but peers are not strongly authenticated. Display names and user ids are local. Malicious peers can send junk (validated/rejected at protocol layer, not cryptographically proven). Client rules do not prevent cheating. Invitation secrets are optional shared knowledge, not server-enforced ACLs after join.
+
+## 17. Cost comparison (honest)
+
+| Architecture | Typical collab MVP |
+|---|---|
+| Classic socket server + DB | Always-on VM/DB + bandwidth for all messages |
+| HUMANITY 2046 | Static host (~€0–few €) + tiny discovery + free/cheap signaling |
+
+Savings are real for **collaboration traffic**, not a claim of zero carbon or infinite scale.
+
+## 18. Performance measurements
+
+Not fabricated. After multi-device tests, record: bundle size (`npm run build`), discovery payload sizes, sync latency, PeerJS bytes if measurable.
+
+## 19. Installation
+
+```bash
+npm install
+```
+
+## 20. Deployment / local run
+
+Terminal A — discovery:
+
+```bash
+npm run dev:discovery
+```
+
+Terminal B — frontend:
+
+```bash
+npm run dev
+```
+
+Open `http://127.0.0.1:5173`.
+
+Production: build with `npm run build`, host `dist/` statically, run discovery on a small always-on process, set `VITE_DISCOVERY_URL`, optionally self-host PeerServer.
+
+## 21. Testing results (actual)
+
+```bash
+npm test
+```
+
+Automated: protocol framing, message dedupe, deterministic shuffle, memory reducer validation.
+
+Manual multi-device WebRTC jury scenario: **to be executed and recorded** (not claimed until run).
+
+## 22. Team responsibilities
+
+See [`docs/team-contracts.md`](docs/team-contracts.md) and [`docs/backlog.md`](docs/backlog.md).
+
+## 23. Live demonstration URL
+
+_Pending deployment._
+
+## 24. Licenses & acknowledgments
+
+- PeerJS — MIT
+- Yjs / y-indexeddb — MIT
+- React / Vite — MIT
+- Challenge brief — AXOPEN / Nuit de l'Info 2026
+
+## Repository note
+
+This project was scaffolded as a **new** codebase. The previously opened `crypto/` workspace was an unrelated educational replay-attack lab and was not modified.
