@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { BrandMark, IconClose, IconGamepad, IconMenu, IconMoon, IconSun } from '../components/ui/Icons'
 import { loadOrCreateIdentity } from '../core/persistence/identity'
+import { useScrollReveal } from '../utils/useScrollReveal'
 import { applyTheme, getTheme, type Theme } from '../utils/preferences'
 
 /** Ailes du musée — même ordre et mêmes routes que la version d'origine. */
@@ -14,7 +15,6 @@ const LINKS = [
   { to: '/accessibility', label: 'Accessibilité' },
   // Nouvelle section : jeu de paires en solo (cartes photo du catalogue)
   { to: '/memory', label: 'Jeu', game: true },
-  { to: '/game', label: 'Memoria 3D', game: true },
 ]
 
 const FOOTER_EXPLORE = LINKS.slice(0, 3)
@@ -22,7 +22,6 @@ const FOOTER_VISIT = [
   { to: '/entrance', label: 'Prologue' },
   { to: '/session', label: 'Visite collaborative' },
   { to: '/memory', label: 'Jeu de paires' },
-  { to: '/game', label: 'Jeu MEMORIA 3D' },
   { to: '/login', label: 'Profil local' },
 ]
 
@@ -64,6 +63,16 @@ export function MuseumLayout() {
     }
   }, [menuOpen])
 
+  // En-tête qui se resserre au défilement + apparitions au scroll.
+  const [scrolled, setScrolled] = useState(false)
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+  useScrollReveal(location.pathname)
+
   const initial = who.replace(/^@/, '').charAt(0).toUpperCase() || '?'
   const nextTheme = theme === 'dark' ? 'Hall (clair)' : 'Salon (sombre)'
 
@@ -97,7 +106,7 @@ export function MuseumLayout() {
         Aller au contenu
       </a>
 
-      <header className="site-header">
+      <header className={`site-header ${scrolled ? 'is-scrolled' : ''}`}>
         <div className="container header-inner">
           <Link to="/" className="brand" aria-label="HUMANITY 2046 — accueil">
             <BrandMark className="brand-mark" />
@@ -120,12 +129,14 @@ export function MuseumLayout() {
             </Link>
             <button
               type="button"
-              className="icon-btn"
+              className="icon-btn theme-toggle"
               onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
               aria-label={`Passer au thème ${nextTheme}`}
               title={`Thème ${nextTheme}`}
             >
-              {theme === 'dark' ? <IconSun /> : <IconMoon />}
+              <span key={theme} className="theme-icon">
+                {theme === 'dark' ? <IconSun /> : <IconMoon />}
+              </span>
             </button>
             <button
               type="button"
@@ -148,7 +159,10 @@ export function MuseumLayout() {
 
       <main id="main" className="site-main" tabIndex={-1}>
         <div className="container">
-          <Outlet />
+          {/* La clé relance l'animation d'entrée à chaque changement de salle */}
+          <div key={location.pathname} className="page-enter">
+            <Outlet />
+          </div>
         </div>
       </main>
 

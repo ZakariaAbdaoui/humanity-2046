@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ClassificationBadge, Img, PageHeader } from '../components/ui'
 import { CATALOGUE } from '../data/catalogue'
+import { useDeletedCategories } from '../data/categoryStore'
 import { ERAS } from '../data/eras'
 
 const DECADES = [2000, 2010, 2020, 2030, 2040] as const
@@ -17,13 +18,16 @@ export function TimelinePage() {
   const decade = DECADES.includes(decadeParam as (typeof DECADES)[number]) ? decadeParam : null
   const era = ERAS.find((e) => String(e.id) === params.get('era')) ?? null
 
+  const deleted = useDeletedCategories()
+
   const items = useMemo(() => {
     return CATALOGUE.filter((e) => {
+      if (deleted.includes(e.category)) return false
       if (era) return e.year >= era.from && e.year <= era.to
       if (decade !== null) return e.year >= decade && e.year < decade + 10
       return true
     }).sort((a, b) => a.year - b.year)
-  }, [decade, era])
+  }, [decade, era, deleted])
 
   const isAll = !era && decade === null
 

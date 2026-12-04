@@ -1,9 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { EmptyState, ExhibitCard, PageHeader } from '../components/ui'
-import { IconPlus, IconSearch } from '../components/ui/Icons'
+import { IconGrid, IconPlus, IconRefresh, IconSearch, IconTrash } from '../components/ui/Icons'
 import { userCatalogue } from '../core/persistence/UserCatalogue'
 import { CATALOGUE, CATEGORIES, type Exhibit, type ExhibitClassification } from '../data/catalogue'
+import {
+  deleteCategory,
+  restoreAllCategories,
+  restoreCategory,
+  useDeletedCategories,
+} from '../data/categoryStore'
 import { categoryLabel } from '../data/eras'
 
 type ClassFilter = ExhibitClassification | 'all'
@@ -19,13 +25,20 @@ export function CataloguePage() {
   const [category, setCategory] = useState('')
   const [classification, setClassification] = useState<ClassFilter>('all')
   const [userPosts, setUserPosts] = useState<Exhibit[]>([])
+  const [managerOpen, setManagerOpen] = useState(false)
+  const deleted = useDeletedCategories()
 
   useEffect(() => {
     void userCatalogue.list().then(setUserPosts)
   }, [])
 
-  // Publications locales + catalogue intégré (logique de filtrage inchangée).
-  const merged = useMemo(() => [...userPosts, ...CATALOGUE], [userPosts])
+  // Publications locales + catalogue intégré, sans les catégories supprimées.
+  const all = useMemo(() => [...userPosts, ...CATALOGUE], [userPosts])
+  const merged = useMemo(() => all.filter((e) => !deleted.includes(e.category)), [all, deleted])
+  const activeCategories = CATEGORIES.filter((c) => !deleted.includes(c))
+
+  // Le filtre courant pointe vers une catégorie supprimée : on le relâche.
+  if (category && deleted.includes(category)) setCategory('')
 
   const items = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -66,11 +79,24 @@ export function CataloguePage() {
         title="Le catalogue du musée"
         lead="Les réalisations de 2006 à 2046. Les œuvres spéculatives sont toujours signalées comme telles."
         actions={
-          <Link className="btn btn-primary" to="/museum/post">
-            <IconPlus /> Publier une œuvre
-          </Link>
+          <>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              aria-expanded={managerOpen}
+              aria-controls="cat-manager"
+              onClick={() => setManagerOpen((v) => !v)}
+            >
+              <IconGrid /> Gérer les catégories
+            </button>
+            <Link className="btn btn-primary" to="/museum/post">
+              <IconPlus /> Publier une œuvre
+            </Link>
+          </>
         }
       />
+
+      <CategoryManager open={managerOpen} all={all} deleted={deleted} />
 
       <form className="card filter-bar fade-up" role="search" onSubmit={(e) => e.preventDefault()}>
         <label className="field">
@@ -90,7 +116,7 @@ export function CataloguePage() {
           <span className="sr-only">Catégorie</span>
           <select className="select" value={category} onChange={(e) => setCategory(e.target.value)}>
             <option value="">Toutes les catégories</option>
-            {CATEGORIES.map((c) => (
+            {activeCategories.map((c) => (
               <option key={c} value={c}>
                 {categoryLabel(c)}
               </option>
@@ -124,7 +150,7 @@ export function CataloguePage() {
       </div>
 
       {items.length > 0 ? (
-        <ul className="grid-cards stagger">
+        <ul className="grid-cards stagger" key={`${category}|${classification}|${deleted.length}`}>
           {items.map((e) => (
             <li key={e.id}>
               <ExhibitCard exhibit={e} />
@@ -144,6 +170,165 @@ export function CataloguePage() {
           Essayez un autre mot-clé ou élargissez la catégorie.
         </EmptyState>
       )}
+    </>
+  )
+}
+
+/* ─────────────── Gestion des catégories (suppression / restauration) ─────────────── */
+
+function CategoryManager({ open, all, deleted }: { open: boolean; all: Exhibit[]; deleted: string[] }) {
+  const [pending, setPending] = useState<string | null>(null)
+  const [leaving, setLeaving] = useState<string | null>(null)
+  const [toast, setToast] = useState<{ category: string; key: number } | null>(null)
+  const dialogRef = useRef<HTMLDialogElement>(null)
+
+  const counts = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const e of all) m.set(e.category, (m.get(e.category) ?? 0) + 1)
+    return m
+  }, [all])
+
+  const active = CATEGORIES.filter((c) => !deleted.includes(c))
+  const lastOne = active.length <= 1
+
+  // Ouvre / ferme la boîte de confirmation native (focus piégé, Échap géré).
+  useEffect(() => {
+    const d = dialogRef.current
+    if (!d) return
+    if (pending && !d.open) d.showModal()
+    if (!pending && d.open) d.close()
+  }, [pending])
+
+  // Le toast « Annuler » disparaît tout seul.
+  useEffect(() => {
+    if (!toast) return
+    const t = window.setTimeout(() => setToast(null), 6000)
+    return () => window.clearTimeout(t)
+  }, [toast])
+
+  function confirmDelete() {
+    const c = pending
+    if (!c) return
+    setPending(null)
+    setLeaving(c) // la ligne glisse puis disparaît
+    window.setTimeout(() => {
+      if (deleteCategory(c)) setToast({ category: c, key: Date.now() })
+      setLeaving(null)
+    }, 320)
+  }
+
+  const pendingCount = pending ? (counts.get(pending) ?? 0) : 0
+
+  return (
+    <>
+      <section
+        id="cat-manager"
+        className={`cat-collapse ${open ? 'is-open' : ''}`}
+        aria-label="Gestion des catégories"
+        inert={!open}
+      >
+        <div className="cat-collapse-inner">
+          <div className="card cat-manager">
+            <div className="cat-manager-head">
+              <h2 className="card-title">Catégories</h2>
+              <p className="muted small">
+                Supprimer une catégorie masque ses œuvres du catalogue et de la chronologie. Vous pourrez la
+                restaurer à tout moment.
+              </p>
+            </div>
+
+            <ul className="cat-list">
+              {active.map((c) => (
+                <li key={c} className={`cat-row ${leaving === c ? 'is-leaving' : ''}`}>
+                  <span className="cat-name">{categoryLabel(c)}</span>
+                  <span className="chip-count" title="Œuvres dans cette catégorie">
+                    {counts.get(c) ?? 0}
+                  </span>
+                  <button
+                    type="button"
+                    className="icon-btn icon-btn-danger"
+                    onClick={() => setPending(c)}
+                    disabled={lastOne || leaving !== null}
+                    aria-label={`Supprimer la catégorie ${categoryLabel(c)}`}
+                    title={lastOne ? 'Il faut garder au moins une catégorie' : 'Supprimer'}
+                  >
+                    <IconTrash width={18} height={18} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+
+            {deleted.length > 0 ? (
+              <div className="cat-deleted">
+                <div className="cluster" style={{ justifyContent: 'space-between' }}>
+                  <h3 className="small muted">Supprimées ({deleted.length})</h3>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={restoreAllCategories}>
+                    <IconRefresh width={16} height={16} /> Tout restaurer
+                  </button>
+                </div>
+                <ul className="chips">
+                  {deleted.map((c) => (
+                    <li key={c} className="pop-in">
+                      <button type="button" className="chip chip-restore" onClick={() => restoreCategory(c)}>
+                        <IconRefresh width={14} height={14} /> {categoryLabel(c)}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </section>
+
+      <dialog
+        ref={dialogRef}
+        className="modal"
+        aria-labelledby="del-title"
+        onClose={() => setPending(null)}
+        onClick={(e) => e.target === e.currentTarget && setPending(null)}
+      >
+        <div className="modal-body">
+          <div className="modal-icon">
+            <IconTrash />
+          </div>
+          <h2 id="del-title">Supprimer « {pending ? categoryLabel(pending) : ''} » ?</h2>
+          <p className="muted">
+            {pendingCount > 0
+              ? `${pendingCount} œuvre${pendingCount > 1 ? 's' : ''} ser${pendingCount > 1 ? 'ont' : 'a'} masquée${pendingCount > 1 ? 's' : ''} du catalogue.`
+              : 'Aucune œuvre n’est classée dans cette catégorie.'}{' '}
+            Rien n&apos;est effacé : vous pourrez la restaurer.
+          </p>
+          <div className="cluster modal-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => setPending(null)} autoFocus>
+              Annuler
+            </button>
+            <button type="button" className="btn btn-danger" onClick={confirmDelete}>
+              <IconTrash width={16} height={16} /> Supprimer
+            </button>
+          </div>
+        </div>
+      </dialog>
+
+      <div className="toast-region" role="status" aria-live="polite">
+        {toast ? (
+          <div className="toast" key={toast.key}>
+            <span>
+              Catégorie <strong>{categoryLabel(toast.category)}</strong> supprimée
+            </span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                restoreCategory(toast.category)
+                setToast(null)
+              }}
+            >
+              Annuler
+            </button>
+          </div>
+        ) : null}
+      </div>
     </>
   )
 }

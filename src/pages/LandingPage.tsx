@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Ornament } from '../components/ui'
 import {
@@ -11,14 +12,14 @@ import {
 import { CATALOGUE } from '../data/catalogue'
 import { ERAS } from '../data/eras'
 
-/** Tableaux du domaine public déjà livrés avec le jeu (public/memoria/masterpieces). */
+/** Tableaux du domaine public du domaine public (public/masterpieces). */
 const WALL = [
-  { cls: 'w1', src: '/memoria/masterpieces/naufrage.jpg', alt: 'Le Naufrage, William Turner (1805)' },
-  { cls: 'w2', src: '/memoria/masterpieces/mona-lisa.jpg', alt: 'La Joconde, Léonard de Vinci' },
-  { cls: 'w3', src: '/memoria/masterpieces/grande-vague.jpg', alt: 'La Grande Vague de Kanagawa, Hokusai' },
-  { cls: 'w4', src: '/memoria/masterpieces/nuit-etoilee.jpg', alt: 'La Nuit étoilée, Vincent van Gogh' },
-  { cls: 'w5', src: '/memoria/masterpieces/le-cri.jpg', alt: 'Le Cri, Edvard Munch' },
-  { cls: 'w6', src: '/memoria/masterpieces/metzinger.jpg', alt: 'Portrait de Jean Metzinger, Robert Delaunay' },
+  { cls: 'w1', src: '/masterpieces/naufrage.jpg', alt: 'Le Naufrage, William Turner (1805)' },
+  { cls: 'w2', src: '/masterpieces/mona-lisa.jpg', alt: 'La Joconde, Léonard de Vinci' },
+  { cls: 'w3', src: '/masterpieces/grande-vague.jpg', alt: 'La Grande Vague de Kanagawa, Hokusai' },
+  { cls: 'w4', src: '/masterpieces/nuit-etoilee.jpg', alt: 'La Nuit étoilée, Vincent van Gogh' },
+  { cls: 'w5', src: '/masterpieces/le-cri.jpg', alt: 'Le Cri, Edvard Munch' },
+  { cls: 'w6', src: '/masterpieces/metzinger.jpg', alt: 'Portrait de Jean Metzinger, Robert Delaunay' },
 ]
 
 const FEATURES = [
@@ -97,27 +98,27 @@ export function LandingPage() {
       </section>
 
       {/* ── Chiffres clés ── */}
-      <section aria-label="Le musée en chiffres" className="stats">
+      <section aria-label="Le musée en chiffres" className="stats reveal">
         <div className="stat">
-          <span className="stat-value">40</span>
+          <CountUp className="stat-value" to={40} />
           <span className="stat-label">années explorées</span>
         </div>
         <div className="stat">
-          <span className="stat-value">4</span>
+          <CountUp className="stat-value" to={4} />
           <span className="stat-label">époques à visiter</span>
         </div>
         <div className="stat">
-          <span className="stat-value">{historical}</span>
+          <CountUp className="stat-value" to={historical} />
           <span className="stat-label">œuvres historiques</span>
         </div>
         <div className="stat">
-          <span className="stat-value">{speculative}</span>
+          <CountUp className="stat-value" to={speculative} />
           <span className="stat-label">futurs imaginés</span>
         </div>
       </section>
 
       {/* ── Les quatre portes du hall ── */}
-      <section aria-labelledby="eras-title">
+      <section aria-labelledby="eras-title" className="reveal">
         <div className="section-head">
           <p className="kicker">Le hall du musée</p>
           <h2 id="eras-title">Quatre portes, quatre époques</h2>
@@ -154,7 +155,7 @@ export function LandingPage() {
       <Ornament />
 
       {/* ── Pourquoi ce musée est différent ── */}
-      <section aria-labelledby="features-title">
+      <section aria-labelledby="features-title" className="reveal">
         <div className="section-head">
           <p className="kicker">Débranchez le serveur</p>
           <h2 id="features-title">Un musée qui vous appartient</h2>
@@ -170,19 +171,19 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* ── Appel vers le jeu 3D ── */}
-      <section className="cta-band" aria-labelledby="game-cta">
+      {/* ── Appel vers le jeu de paires ── */}
+      <section className="cta-band reveal" aria-labelledby="game-cta">
         <div className="stack-sm">
-          <p className="kicker">Expérience 3D</p>
-          <h2 id="game-cta">Réveillez-vous en 2046 avec MNÉMO</h2>
+          <p className="kicker">Jeu de mémoire</p>
+          <h2 id="game-cta">Retrouvez les paires des chefs-d&apos;œuvre</h2>
           <p>
-            Parcourez les salles du musée à la première personne, guidé par l&apos;IA du musée, et redécouvrez les
-            chefs-d&apos;œuvre qui ont traversé le temps.
+            Retournez les cartes, associez les œuvres du catalogue et des grands maîtres, et testez votre mémoire
+            en solo.
           </p>
         </div>
         <div className="cluster">
-          <Link className="btn btn-primary btn-lg" to="/game">
-            <IconGamepad /> Lancer MEMORIA
+          <Link className="btn btn-primary btn-lg" to="/memory">
+            <IconGamepad /> Jouer
           </Link>
           <Link className="btn btn-secondary btn-lg" to="/museum">
             Le catalogue
@@ -190,5 +191,43 @@ export function LandingPage() {
         </div>
       </section>
     </div>
+  )
+}
+
+/** Chiffre qui défile de 0 à sa valeur quand il apparaît à l'écran. */
+function CountUp({ to, className }: { to: number; className?: string }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [value, setValue] = useState(to)
+
+  useEffect(() => {
+    const el = ref.current
+    const reduced =
+      document.documentElement.dataset.reducedMotion === '1' ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (!el || reduced || !('IntersectionObserver' in window)) return
+    let raf = 0
+    const io = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) return
+      io.disconnect()
+      const start = performance.now()
+      const tick = (now: number) => {
+        const t = Math.min(1, (now - start) / 1100)
+        setValue(Math.round(to * (1 - Math.pow(1 - t, 3))))
+        if (t < 1) raf = requestAnimationFrame(tick)
+      }
+      setValue(0)
+      raf = requestAnimationFrame(tick)
+    })
+    io.observe(el)
+    return () => {
+      io.disconnect()
+      cancelAnimationFrame(raf)
+    }
+  }, [to])
+
+  return (
+    <span ref={ref} className={className} aria-label={String(to)}>
+      <span aria-hidden="true">{value}</span>
+    </span>
   )
 }

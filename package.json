@@ -14,8 +14,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "vercel": "vercel",
-    "deploy": "vercel --prod",
-    "build:game": "npm --prefix games/memoria install && npm --prefix games/memoria run build && rm -rf public/memoria && cp -r games/memoria/dist public/memoria"
+    "deploy": "vercel --prod"
   },
   "dependencies": {
     "peerjs": "^1.5.5",

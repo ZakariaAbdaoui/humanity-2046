@@ -20,7 +20,6 @@ const ExhibitPage = named(() => import('./pages/ExhibitPage'), 'ExhibitPage')
 const SessionPage = named(() => import('./pages/SessionPage'), 'SessionPage')
 const ArchivesPage = named(() => import('./pages/ArchivesPage'), 'ArchivesPage')
 const AccessibilityPage = named(() => import('./pages/AccessibilityPage'), 'AccessibilityPage')
-const GamePage = named(() => import('./pages/GamePage'), 'GamePage')
 const MemoryGamePage = named(() => import('./pages/MemoryGamePage'), 'MemoryGamePage')
 
 function Page({ children }: { children: ReactNode }) {
@@ -54,7 +53,6 @@ export default function App() {
           <Route path="archives" element={<Page><ArchivesPage /></Page>} />
           <Route path="accessibility" element={<Page><AccessibilityPage /></Page>} />
           <Route path="memory" element={<Page><MemoryGamePage /></Page>} />
-          <Route path="game" element={<Page><GamePage /></Page>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

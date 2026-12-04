@@ -4,7 +4,8 @@ import { Alert, Field, FileDrop, PageHeader } from '../components/ui'
 import { IconCamera } from '../components/ui/Icons'
 import { loadOrCreateIdentity } from '../core/persistence/identity'
 import { userCatalogue, type UserExhibit } from '../core/persistence/UserCatalogue'
-import { CATEGORIES, type ExhibitClassification } from '../data/catalogue'
+import { type ExhibitClassification } from '../data/catalogue'
+import { getActiveCategories, useDeletedCategories } from '../data/categoryStore'
 import { categoryLabel } from '../data/eras'
 import { sessionManager } from '../features/sessions/SessionManager'
 import { uuid } from '../utils/id'
@@ -14,7 +15,10 @@ export function PostCataloguePage() {
   const navigate = useNavigate()
   const [title, setTitle] = useState('')
   const [year, setYear] = useState(2046)
-  const [category, setCategory] = useState<string>(CATEGORIES[0])
+  const deletedCategories = useDeletedCategories()
+  const categories = getActiveCategories()
+  const [category, setCategory] = useState<string>(() => getActiveCategories()[0])
+  if (deletedCategories.includes(category)) setCategory(categories[0])
   const [classification, setClassification] = useState<ExhibitClassification>('speculative')
   const [description, setDescription] = useState('')
   const [problem, setProblem] = useState('')
@@ -155,7 +159,7 @@ export function PostCataloguePage() {
           </div>
           <Field label="Catégorie">
             <select className="select" value={category} onChange={(e) => setCategory(e.target.value)}>
-              {CATEGORIES.map((c) => (
+              {categories.map((c) => (
                 <option key={c} value={c}>
                   {categoryLabel(c)}
                 </option>

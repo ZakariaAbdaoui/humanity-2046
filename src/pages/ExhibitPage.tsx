@@ -4,6 +4,7 @@ import { Alert, ClassificationBadge, EmptyState, ExhibitCard, Img } from '../com
 import { IconArrowLeft, IconBook, IconImage, IconSearch, IconSpark, IconTarget, IconGlobe } from '../components/ui/Icons'
 import { userCatalogue } from '../core/persistence/UserCatalogue'
 import { CATALOGUE, type Exhibit } from '../data/catalogue'
+import { isCategoryDeleted } from '../data/categoryStore'
 import { categoryLabel, eraForYear } from '../data/eras'
 
 export function ExhibitPage() {
@@ -51,7 +52,7 @@ export function ExhibitPage() {
 
   const era = eraForYear(exhibit.year)
   // Suggestions : autres œuvres de la même catégorie, sinon les plus proches dans le temps.
-  const related = CATALOGUE.filter((e) => e.id !== exhibit.id)
+  const related = CATALOGUE.filter((e) => e.id !== exhibit.id && !isCategoryDeleted(e.category))
     .sort(
       (a, b) =>
         Number(b.category === exhibit.category) - Number(a.category === exhibit.category) ||

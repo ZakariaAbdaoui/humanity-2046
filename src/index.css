@@ -3,7 +3,7 @@
 /* ════════════════════════════════════════════════════════════════════════
  *  HUMANITY 2046 — Design system « Musée de la Mémoire »
  *
- *  Palette tirée des deux salles du jeu MEMORIA :
+ *  Palette « Musée de la Mémoire » :
  *   • « Salon » (thème sombre, par défaut) — tenture bordeaux, cadres dorés,
  *     lambris noir, marbre ivoire (Époque I · Salon classique).
  *   • « Hall » (thème clair) — pierre sablée, colonnes ivoire, tapis rouge
@@ -2781,57 +2781,6 @@ input[type='range'] {
   color: var(--success);
 }
 
-/* ════════════ Page du jeu ════════════ */
-.game-frame {
-  position: relative;
-  width: 100%;
-  height: max(520px, calc(100vh - 280px));
-  height: max(520px, calc(100dvh - 280px));
-  padding: 12px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #f5dc9e 0%, #b98b3e 22%, #ecd096 45%, #8f6528 70%, #d9b56d 100%);
-  box-shadow: var(--shadow-lg);
-}
-
-.game-frame iframe {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border: 0;
-  border-radius: 4px;
-  background: #120a0b;
-}
-
-.tips {
-  display: grid;
-  gap: var(--space-4);
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-  margin-top: var(--space-5);
-}
-
-.tip {
-  display: flex;
-  gap: var(--space-3);
-  align-items: flex-start;
-  font-size: 0.9rem;
-  color: var(--muted);
-}
-
-.tip kbd {
-  display: inline-grid;
-  place-items: center;
-  min-width: 2.2rem;
-  height: 1.9rem;
-  padding: 0 0.5rem;
-  border: 1px solid var(--line-strong);
-  border-bottom-width: 3px;
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--ink);
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-
 /* ════════════ Mouvement ════════════ */
 @keyframes rise {
   from {
@@ -3042,4 +2991,468 @@ input[type='range'] {
   .game-side {
     position: static;
   }
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+ *  Animations
+ *  Toutes désactivées par « mouvement réduit » (système ou réglage du musée).
+ * ════════════════════════════════════════════════════════════════════════ */
+
+/* — Entrée de page (changement de salle) — */
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+.page-enter {
+  animation: page-in 420ms var(--ease) both;
+}
+
+/* — Apparition au défilement — */
+.reveal {
+  opacity: 0;
+  transform: translateY(28px);
+  transition:
+    opacity 700ms var(--ease),
+    transform 700ms var(--ease);
+}
+.reveal.is-visible {
+  opacity: 1;
+  transform: none;
+}
+/* Les listes en cascade attendent que leur section soit visible */
+.reveal:not(.is-visible) .stagger > * {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    opacity: 1;
+    transform: none;
+  }
+}
+[data-reduced-motion='1'] .reveal {
+  opacity: 1;
+  transform: none;
+}
+
+/* — En-tête resserré au défilement — */
+.site-header {
+  transition:
+    box-shadow 300ms var(--ease),
+    background 300ms var(--ease);
+}
+.site-header .header-inner {
+  transition: min-height 300ms var(--ease), padding 300ms var(--ease);
+}
+.site-header.is-scrolled {
+  background: color-mix(in oklab, var(--bg) 92%, transparent);
+  box-shadow: 0 12px 30px -18px rgba(0, 0, 0, 0.7);
+}
+
+/* — Bascule de thème : l'icône pivote — */
+@keyframes spin-in {
+  from {
+    opacity: 0;
+    transform: rotate(-120deg) scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.theme-icon {
+  display: inline-grid;
+  animation: spin-in 480ms var(--ease) both;
+}
+
+/* — Lien de navigation : soulignement doré qui se déploie — */
+.nav-link {
+  position: relative;
+}
+.nav-link::after {
+  content: '';
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  bottom: 4px;
+  height: 1.5px;
+  background: var(--gold);
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform 300ms var(--ease);
+}
+.nav-link:hover::after,
+.nav-link.active::after {
+  transform: scaleX(1);
+}
+
+/* — Boutons : reflet doré qui balaie, pression — */
+.btn-primary {
+  overflow: hidden;
+}
+.btn-primary::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 240, 205, 0.35) 50%, transparent 70%);
+  transform: translateX(-120%);
+  transition: transform 700ms var(--ease);
+  pointer-events: none;
+}
+.btn-primary:hover:not(:disabled)::before {
+  transform: translateX(120%);
+}
+.btn:active:not(:disabled),
+.icon-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+/* — Titre du héros : dorure qui scintille — */
+@keyframes shimmer {
+  to {
+    background-position: 200% center;
+  }
+}
+.hero-title em {
+  background: linear-gradient(90deg, var(--gold) 0%, var(--gold-strong) 25%, #fff3d4 50%, var(--gold-strong) 75%, var(--gold) 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 6s linear infinite;
+}
+
+/* — Mur de tableaux : légère flottaison + zoom au survol — */
+@keyframes float {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -6px;
+  }
+}
+.salon-wall .frame {
+  animation: float 7s ease-in-out infinite;
+  transition:
+    transform 400ms var(--ease),
+    box-shadow 400ms var(--ease);
+}
+.salon-wall .w2 {
+  animation-delay: -1.2s;
+}
+.salon-wall .w3 {
+  animation-delay: -2.4s;
+}
+.salon-wall .w4 {
+  animation-delay: -3.6s;
+}
+.salon-wall .w5 {
+  animation-delay: -4.8s;
+}
+.salon-wall .w6 {
+  animation-delay: -6s;
+}
+.salon-wall .frame:hover {
+  transform: scale(1.04);
+  z-index: 2;
+  box-shadow: var(--shadow-gold), var(--shadow-lg);
+}
+
+/* — Portes des époques : le vitrail s'illumine — */
+.era-door .era-glass {
+  transition:
+    filter 400ms var(--ease),
+    transform 400ms var(--ease);
+}
+.era-door:hover .era-glass {
+  filter: brightness(1.25) saturate(1.2);
+  transform: scale(1.03);
+}
+.era-door .era-cta svg {
+  transition: transform 300ms var(--ease);
+}
+.era-door:hover .era-cta svg {
+  transform: translateX(4px);
+}
+
+/* — Fonctionnalités : l'icône sautille au survol — */
+@keyframes bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  40% {
+    transform: translateY(-5px) rotate(-6deg);
+  }
+}
+.feature:hover .feature-icon {
+  animation: bob 600ms var(--ease);
+}
+
+/* — Puces : apparition « pop » — */
+@keyframes pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  70% {
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+.pop-in {
+  animation: pop 360ms var(--ease) both;
+}
+.chip-count {
+  transition: background 300ms var(--ease);
+}
+
+/* ════════════ Gestion des catégories ════════════ */
+.page-header-actions,
+.page-header .cluster {
+  flex-wrap: wrap;
+}
+
+/* Panneau repliable (animation de hauteur via grid 0fr → 1fr) */
+.cat-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 420ms var(--ease),
+    opacity 300ms var(--ease),
+    margin 420ms var(--ease);
+}
+.cat-collapse.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-bottom: var(--space-5);
+}
+.cat-collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.cat-manager {
+  display: grid;
+  gap: var(--space-4);
+}
+.cat-manager-head {
+  display: grid;
+  gap: var(--space-1);
+}
+.cat-list {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cat-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  transition:
+    opacity 320ms var(--ease),
+    transform 320ms var(--ease),
+    border-color 220ms var(--ease),
+    background 220ms var(--ease);
+}
+.cat-row:hover {
+  border-color: var(--line-strong);
+}
+.cat-row.is-leaving {
+  opacity: 0;
+  transform: translateX(24px) scale(0.96);
+  border-color: var(--danger);
+  background: color-mix(in oklab, var(--danger) 10%, var(--surface-2));
+}
+.cat-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.95rem;
+  color: var(--ink);
+}
+.icon-btn-danger {
+  width: 36px;
+  height: 36px;
+  color: var(--muted);
+}
+.icon-btn-danger:hover:not(:disabled) {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: color-mix(in oklab, var(--danger) 12%, var(--surface));
+}
+.icon-btn-danger:hover:not(:disabled) svg {
+  animation: bob 500ms var(--ease);
+}
+.icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.cat-deleted {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px dashed var(--line);
+}
+.cat-deleted h3 {
+  margin: 0;
+  font-weight: 500;
+}
+.cat-deleted .chips {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chip-restore {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in oklab, var(--danger) 60%, transparent);
+}
+.chip-restore:hover {
+  text-decoration: none;
+}
+
+/* Boîte de confirmation */
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.modal {
+  width: min(92vw, 440px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+}
+.modal[open] {
+  animation: modal-in 320ms var(--ease) both;
+}
+.modal::backdrop {
+  background: rgba(8, 4, 5, 0.6);
+  backdrop-filter: blur(4px);
+}
+.modal[open]::backdrop {
+  animation: fade-in 260ms var(--ease) both;
+}
+.modal-body {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  text-align: center;
+  justify-items: center;
+}
+.modal-body h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+}
+.modal-body p {
+  margin: 0;
+}
+.modal-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  color: var(--danger);
+  background: color-mix(in oklab, var(--danger) 14%, transparent);
+  animation: pop 420ms var(--ease) 80ms both;
+}
+.modal-icon svg {
+  width: 26px;
+  height: 26px;
+}
+.modal-actions {
+  justify-content: center;
+  margin-top: var(--space-2);
+}
+
+/* Toast « Annuler » */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes toast-timer {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+.toast-region {
+  position: fixed;
+  left: 50%;
+  bottom: var(--space-5);
+  z-index: 80;
+  translate: -50% 0;
+  pointer-events: none;
+}
+.toast {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+  font-size: 0.92rem;
+  pointer-events: auto;
+  animation: toast-in 380ms var(--ease) both;
+}
+.toast::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--gold);
+  transform-origin: left;
+  animation: toast-timer 6s linear both;
 }
