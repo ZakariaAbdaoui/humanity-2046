@@ -7,9 +7,18 @@ import { CATALOGUE, type Exhibit } from '../data/catalogue'
 import { isCategoryDeleted } from '../data/categoryStore'
 import { categoryLabel, eraForYear } from '../data/eras'
 
+import { receiptCount } from '../core/persistence/PublicCatalogue'
+
 export function ExhibitPage() {
   const { id } = useParams()
   const [exhibit, setExhibit] = useState<Exhibit | null>(() => CATALOGUE.find((e) => e.id === id) ?? null)
+  const [copies, setCopies] = useState(0)
+  useEffect(() => {
+    const refresh = () => setCopies(receiptCount(id ?? ''))
+    refresh()
+    window.addEventListener('catalogue-receipt', refresh)
+    return () => window.removeEventListener('catalogue-receipt', refresh)
+  }, [id])
   const [loading, setLoading] = useState(!exhibit)
 
   useEffect(() => {
@@ -20,10 +29,13 @@ export function ExhibitPage() {
       return
     }
     setLoading(true)
-    void userCatalogue.list().then((posts) => {
+    const refresh = () => { void userCatalogue.list().then((posts) => {
       setExhibit(posts.find((e) => e.id === id) ?? null)
       setLoading(false)
-    })
+    }) }
+    refresh()
+    window.addEventListener('catalogue-change', refresh)
+    return () => window.removeEventListener('catalogue-change', refresh)
   }, [id])
 
   if (loading) {
@@ -125,6 +137,11 @@ export function ExhibitPage() {
               {era ? <span className="meta-dot">Époque {era.roman}</span> : null}
             </div>
             <h1>{exhibit.title}</h1>
+            {'source' in exhibit && <p role="status" className="muted small">
+              {'shared' in exhibit && exhibit.shared
+                ? copies ? `Catalogue partagé · copie confirmée par ${copies} pair(s) connecté(s).` : 'Catalogue partagé · enregistré ici, en attente de confirmation d’un autre navigateur.'
+                : 'Catalogue personnel · enregistré sur cet appareil.'}
+            </p>}
 
             {exhibit.classification === 'speculative' ? (
               <div role="note">

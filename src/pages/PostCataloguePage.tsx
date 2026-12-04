@@ -11,6 +11,8 @@ import { sessionManager } from '../features/sessions/SessionManager'
 import { uuid } from '../utils/id'
 import { compressImageFile } from '../utils/image'
 
+import { announcePost, validatePublicPost } from '../core/persistence/PublicCatalogue'
+
 export function PostCataloguePage() {
   const navigate = useNavigate()
   const [title, setTitle] = useState('')
@@ -33,6 +35,7 @@ export function PostCataloguePage() {
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState<string | null>(null)
 
+  const [shared, setShared] = useState(true)
   const inSession = !!sessionManager.getCurrent()
 
   useEffect(() => {
@@ -88,9 +91,11 @@ export function PostCataloguePage() {
         authorId,
         authorName,
         createdAt: Date.now(),
-        source: 'local-post',
+        source: 'local-post', shared,
       }
+      if (shared) validatePublicPost(exhibit)
       await userCatalogue.save(exhibit)
+      announcePost(exhibit)
 
       if (shareToSession && sessionManager.getCurrent()) {
         sessionManager.addExhibitContribution({
@@ -120,7 +125,7 @@ export function PostCataloguePage() {
         back={{ to: '/museum', label: 'Retour au catalogue' }}
         kicker="Contribuer"
         title="Publier une œuvre"
-        lead="Ajoutez une œuvre accompagnée d'une photographie. Les photos restent sur votre appareil ; en session collaborative, vous pouvez aussi la partager avec les autres visiteurs."
+        lead="Ajoutez une œuvre accompagnée d'une photographie. Choisissez qui pourra la recevoir."
       />
 
       <form className="stack fade-up" onSubmit={onSubmit}>
@@ -224,6 +229,11 @@ export function PostCataloguePage() {
 
         {/* 4. Publication */}
         <section className="card form">
+          <label className="check">
+            <input type="checkbox" checked={shared} onChange={e => setShared(e.target.checked)} />
+            Publier dans le catalogue partagé avec tous les visiteurs
+          </label>
+          <p className="muted small">Les visiteurs reçoivent une copie lorsqu’un navigateur qui possède l’œuvre est en ligne.</p>
           <label className="check">
             <input
               type="checkbox"

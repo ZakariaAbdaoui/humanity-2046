@@ -29,7 +29,10 @@ export function CataloguePage() {
   const deleted = useDeletedCategories()
 
   useEffect(() => {
-    void userCatalogue.list().then(setUserPosts)
+    const refresh = () => { void userCatalogue.list().then(setUserPosts) }
+    refresh()
+    window.addEventListener('catalogue-change', refresh)
+    return () => window.removeEventListener('catalogue-change', refresh)
   }, [])
 
   // Publications locales + catalogue intégré, sans les catégories supprimées.

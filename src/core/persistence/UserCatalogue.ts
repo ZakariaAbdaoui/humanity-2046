@@ -2,6 +2,7 @@ import type { Exhibit } from '../../data/catalogue'
 import { idbDelete, idbGetAll, idbPut } from './LocalDatabase'
 
 export type UserExhibit = Exhibit & {
+  shared?: boolean
   authorId: string
   authorName: string
   createdAt: number
@@ -17,6 +18,7 @@ export class UserCatalogueRepository {
 
   async save(exhibit: UserExhibit): Promise<void> {
     await idbPut('userExhibits', exhibit)
+    window.dispatchEvent(new Event('catalogue-change'))
   }
 
   async remove(id: string): Promise<void> {
