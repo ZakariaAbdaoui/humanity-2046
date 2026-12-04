@@ -27,7 +27,9 @@ export function P2PDebugPanel({ sessionId }: { sessionId?: string | null }) {
       setDiscoveryJson('(no session)')
       return
     }
-    const base = import.meta.env.VITE_DISCOVERY_URL ?? 'http://127.0.0.1:8787'
+    // Same resolution as createDiscoveryService(): same-origin /api in production.
+    const base =
+      import.meta.env.VITE_DISCOVERY_URL ?? (import.meta.env.DEV ? 'http://127.0.0.1:8787' : '/api')
     const load = () => {
       void fetch(`${base}/sessions/${encodeURIComponent(sessionId)}/peers`)
         .then(async (r) => {

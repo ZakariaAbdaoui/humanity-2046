@@ -119,9 +119,16 @@ export class RoomBeacon {
 
   private ensure(): Promise<void> {
     if (this.ensuring) return this.ensuring
-    this.ensuring = this.doEnsure().finally(() => {
-      this.ensuring = null
-    })
+    this.ensuring = this.doEnsure()
+      .catch((err) => {
+        // Never let an exception (e.g. RTCPeerConnection construction) end the
+        // retry loop silently.
+        p2pDebug('error', 'RoomBeacon', 'Beacon step threw — retrying', String(err))
+        this.scheduleRetry(4000 + Math.random() * 2000)
+      })
+      .finally(() => {
+        this.ensuring = null
+      })
     return this.ensuring
   }
 
@@ -134,7 +141,10 @@ export class RoomBeacon {
     if (claimed) return
 
     const joined = await this.joinAsMember()
-    if (!joined && !this.stopped) this.scheduleRetry(3000 + Math.random() * 2000)
+    if (!joined && !this.stopped) {
+      p2pDebug('info', 'RoomBeacon', 'Beacon join failed — retrying shortly')
+      this.scheduleRetry(3000 + Math.random() * 2000)
+    }
   }
 
   private scheduleRetry(ms: number) {
@@ -165,7 +175,10 @@ export class RoomBeacon {
         }
         resolve(ok)
       }
-      const timer = setTimeout(() => settle(false), CLAIM_TIMEOUT_MS)
+      const timer = setTimeout(() => {
+        p2pDebug('warn', 'RoomBeacon', 'Beacon claim timed out (signaling slow)')
+        settle(false)
+      }, CLAIM_TIMEOUT_MS)
 
       peer.on('open', () => {
         if (this.stopped || this.sessionId !== sessionId) {
@@ -267,7 +280,11 @@ export class RoomBeacon {
     const sessionId = this.sessionId!
     const self = this.self!
     const conn = this.dialRaw(beaconIdFor(sessionId))
-    if (!conn) return Promise.resolve(false)
+    if (!conn) {
+      p2pDebug('warn', 'RoomBeacon', 'Cannot dial beacon — mesh peer not open yet')
+      return Promise.resolve(false)
+    }
+    p2pDebug('info', 'RoomBeacon', `Dialing beacon ${beaconIdFor(sessionId)}`)
 
     return new Promise<boolean>((resolve) => {
       let settled = false
@@ -305,6 +322,7 @@ export class RoomBeacon {
         }
         this.memberConn = conn
         watchConnectionHealth(conn)
+        p2pDebug('info', 'RoomBeacon', 'Beacon link open — sending join')
         conn.send({ type: 'join', entry: self } satisfies BeaconMessage)
       })
       conn.on('data', (raw) => {
@@ -328,10 +346,15 @@ export class RoomBeacon {
             p2pDebug('warn', 'RoomBeacon', 'Beacon holder left — trying to take over')
             this.scheduleRetry(300 + Math.random() * 1500)
           }
+        } else if (!settled) {
+          p2pDebug('warn', 'RoomBeacon', 'Beacon link closed before welcome')
         }
         settle(false)
       })
-      conn.on('error', () => settle(false))
+      conn.on('error', (err: Error & { type?: string }) => {
+        p2pDebug('warn', 'RoomBeacon', `Beacon link error: ${err?.type ?? ''} ${err?.message ?? err}`)
+        settle(false)
+      })
     })
   }
 }
