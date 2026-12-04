@@ -123,6 +123,29 @@ Open `http://127.0.0.1:5173`.
 
 Production: build with `npm run build`, host `dist/` statically, run discovery on a small always-on process, set `VITE_DISCOVERY_URL`, optionally self-host PeerServer.
 
+### TURN setup (needed across different devices/networks)
+
+Two tabs on one PC connect with STUN alone. **Different devices** often do not:
+behind a symmetric NAT (a different public port per destination — common on
+mobile data, campus and event Wi-Fi) or Wi-Fi client isolation, WebRTC needs a
+**TURN relay**. TURN is explicitly allowed by the challenge; it only forwards
+encrypted WebRTC packets and never sees app data in clear.
+
+The debug panel tells you which case you are in: `ice.turn: false` plus an
+`ICE failed … no TURN relay configured` line means you need this.
+
+**Production (Vercel)** — set ONE provider in Project → Settings → Environment
+Variables; `/api/turn` mints short-lived credentials so no secret ships in the bundle:
+
+| Provider | Env vars |
+|---|---|
+| Cloudflare Realtime TURN (free tier) | `CF_TURN_KEY_ID`, `CF_TURN_API_TOKEN` |
+| Metered.ca (free tier) | `METERED_DOMAIN` (e.g. `yourapp.metered.live`), `METERED_API_KEY` |
+
+**Local dev / LAN demo** — put static credentials in `.env.local`
+(`VITE_TURN_URLS`, `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL`) or point
+`VITE_TURN_ENDPOINT` at a deployed `/api/turn`.
+
 ## 21. Testing results (actual)
 
 ```bash
