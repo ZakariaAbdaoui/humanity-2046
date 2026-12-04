@@ -1,7 +1,8 @@
-import { Peer, type DataConnection } from 'peerjs'
+import { Peer, type DataConnection, type PeerOptions } from 'peerjs'
 import type { ConnectionStatus, SessionStatus } from '../../types/session'
 import { createEnvelope, type Envelope } from '../../types/protocol'
 import { shouldInitiateConnection } from '../../utils/id'
+import { watchConnectionHealth } from './connectionWatchdog'
 import { p2pDebug } from './debugLog'
 import { decodeIncoming, encodeBinaryFrame, encodeJsonMessage } from './framing'
 import { MessageRouter } from './MessageRouter'
@@ -18,27 +19,51 @@ export type PeerManagerOptions = {
 type StatusListener = (status: ConnectionStatus) => void
 type MessageListener = (fromPeerId: string, msg: ReturnType<typeof decodeIncoming>) => void
 
-const ICE_SERVERS = [
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' },
-  { urls: 'stun:openrelay.metered.ca:80' },
-  // Public demo TURN (helps when peers are on different networks / strict NAT)
-  {
-    urls: 'turn:openrelay.metered.ca:80',
-    username: 'openrelayproject',
-    credential: 'openrelayproject',
-  },
-  {
-    urls: 'turn:openrelay.metered.ca:443',
-    username: 'openrelayproject',
-    credential: 'openrelayproject',
-  },
-  {
-    urls: 'turn:openrelay.metered.ca:443?transport=tcp',
-    username: 'openrelayproject',
-    credential: 'openrelayproject',
-  },
-]
+/**
+ * STUN only by default (same as openshare.app: Cloudflare + Google). The old
+ * public "openrelayproject" TURN credentials are dead and only slowed ICE down.
+ * Optional TURN for strict NATs: VITE_TURN_URLS (comma-separated),
+ * VITE_TURN_USERNAME, VITE_TURN_CREDENTIAL.
+ */
+function buildIceServers(): RTCIceServer[] {
+  const servers: RTCIceServer[] = [
+    { urls: 'stun:stun.cloudflare.com:3478' },
+    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+  ]
+  const turnUrls = (import.meta.env.VITE_TURN_URLS as string | undefined)
+    ?.split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  if (turnUrls?.length) {
+    servers.push({
+      urls: turnUrls,
+      username: import.meta.env.VITE_TURN_USERNAME as string | undefined,
+      credential: import.meta.env.VITE_TURN_CREDENTIAL as string | undefined,
+    })
+  }
+  return servers
+}
+
+const ICE_SERVERS = buildIceServers()
+
+/** PeerJS options shared by the mesh peer and the room beacon. */
+export function buildPeerOptions(overrides: PeerManagerOptions = {}): PeerOptions {
+  const envHost = import.meta.env.VITE_PEER_HOST as string | undefined
+  const host = overrides.host ?? envHost
+  return {
+    debug: overrides.debug ?? 1,
+    config: { iceServers: ICE_SERVERS },
+    ...(host
+      ? {
+          host,
+          port: overrides.port ?? Number(import.meta.env.VITE_PEER_PORT || 9000),
+          path: overrides.path ?? (import.meta.env.VITE_PEER_PATH || '/peerjs'),
+          secure:
+            overrides.secure ?? String(import.meta.env.VITE_PEER_SECURE || 'false') === 'true',
+        }
+      : {}),
+  }
+}
 
 export class PeerManager {
   private peer: Peer | null = null
@@ -78,28 +103,10 @@ export class PeerManager {
     this.opening.clear()
     this.setStatus('connecting')
 
-    const envHost = import.meta.env.VITE_PEER_HOST as string | undefined
-    const host = options.host ?? envHost
-    const peerOptions = {
-      debug: options.debug ?? 2,
-      config: {
-        iceServers: ICE_SERVERS,
-        sdpSemantics: 'unified-plan',
-      },
-      ...(host
-        ? {
-            host,
-            port: options.port ?? Number(import.meta.env.VITE_PEER_PORT || 9000),
-            path: options.path ?? (import.meta.env.VITE_PEER_PATH || '/peerjs'),
-            secure:
-              options.secure ??
-              String(import.meta.env.VITE_PEER_SECURE || 'false') === 'true',
-          }
-        : {}),
-    }
+    const peerOptions = buildPeerOptions(options)
 
     p2pDebug('info', 'PeerManager', 'Initializing PeerJS', {
-      host: host || '0.peerjs.com (cloud)',
+      host: peerOptions.host || '0.peerjs.com (cloud)',
       iceServers: ICE_SERVERS.map((s) => s.urls),
       generation,
     })
@@ -178,8 +185,21 @@ export class PeerManager {
     return this.peer?.id ?? null
   }
 
-  /** Only the lexicographically smaller peer dials. Larger peer waits for incoming. */
-  async connect(remotePeerId: string): Promise<void> {
+  /**
+   * Open a plain DataConnection that is NOT part of the mesh (used for the room
+   * beacon). Returns null when the mesh peer is not ready.
+   */
+  connectRaw(remoteId: string): DataConnection | null {
+    if (!this.peer?.open) return null
+    return this.peer.connect(remoteId, { reliable: true, metadata: { kind: 'beacon' } })
+  }
+
+  /**
+   * By default only the lexicographically smaller peer dials. `force` lets a
+   * newcomer dial everyone it learned about (openshare-style "joiner offers");
+   * simultaneous dials are resolved by the glare rule in wireConnection.
+   */
+  async connect(remotePeerId: string, force = false): Promise<void> {
     if (!this.peer || !this.peer.id) throw new Error('Peer not initialized')
     if (remotePeerId === this.peer.id) return
     if (this.connections.get(remotePeerId)?.open) return
@@ -188,7 +208,7 @@ export class PeerManager {
       return
     }
 
-    if (!shouldInitiateConnection(this.peer.id, remotePeerId)) {
+    if (!force && !shouldInitiateConnection(this.peer.id, remotePeerId)) {
       p2pDebug(
         'info',
         'PeerManager',
@@ -218,11 +238,11 @@ export class PeerManager {
     }
   }
 
-  async connectMesh(peerIds: string[]): Promise<void> {
+  async connectMesh(peerIds: string[], force = false): Promise<void> {
     const unique = [...new Set(peerIds.filter(Boolean))]
-    this.setStatus('discovering')
-    p2pDebug('info', 'PeerManager', 'Mesh connect targets', { unique, myId: this.peer?.id })
-    await Promise.allSettled(unique.map((id) => this.connect(id)))
+    if (unique.length === 0) return
+    p2pDebug('info', 'PeerManager', 'Mesh connect targets', { unique, myId: this.peer?.id, force })
+    await Promise.allSettled(unique.map((id) => this.connect(id, force)))
     this.emitStatus()
   }
 
@@ -310,19 +330,25 @@ export class PeerManager {
         conn.off('open', onOpen)
         reject(err instanceof Error ? err : new Error(String(err)))
       })
+      // A handshake closed by the remote (e.g. glare duplicate) must not linger
+      // in `opening`, or we would never redial this peer.
+      conn.on('close', () => {
+        clearTimeout(timer)
+        if (this.opening.get(remoteId) === conn) this.opening.delete(remoteId)
+        if (!conn.open) reject(new Error(`Handshake closed by ${remoteId}`))
+      })
     })
 
     try {
       await waitOpen
     } catch (err) {
-      // Do not close on timeout — ICE sometimes completes late; keep listening for 'open'.
-      if (this.opening.get(remoteId) === conn && !conn.open) {
-        conn.on('open', () => this.promote(conn))
-        p2pDebug(
-          'warn',
-          'PeerManager',
-          `Handshake slow with ${remoteId} — keeping conn alive for late ICE`,
-        )
+      if (this.opening.get(remoteId) === conn) {
+        // Free the slot so heartbeat can redial, but still accept a late ICE success.
+        this.opening.delete(remoteId)
+        if (!conn.open) {
+          conn.on('open', () => this.promote(conn))
+          p2pDebug('warn', 'PeerManager', `Handshake slow with ${remoteId} — will accept late open`)
+        }
       }
       throw err
     }
@@ -340,6 +366,7 @@ export class PeerManager {
     this.opening.delete(remoteId)
     this.connections.set(remoteId, conn)
     this.failedAttempts.delete(remoteId)
+    watchConnectionHealth(conn)
     this.setStatus('connected')
     this.sendHello(conn)
 

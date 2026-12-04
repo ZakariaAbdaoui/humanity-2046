@@ -1,6 +1,7 @@
 import { createDiscoveryService, type DiscoveryService } from '../../core/p2p/DiscoveryService'
 import { p2pDebug } from '../../core/p2p/debugLog'
-import { peerManager } from '../../core/p2p/PeerManager'
+import { buildPeerOptions, peerManager } from '../../core/p2p/PeerManager'
+import { RoomBeacon, type RosterEntry } from '../../core/p2p/RoomBeacon'
 import { loadOrCreateIdentity } from '../../core/persistence/identity'
 import { requestPersistentStorage } from '../../core/persistence/LocalDatabase'
 import { sessionRepository } from '../../core/persistence/SessionRepository'
@@ -13,7 +14,7 @@ import type {
   SessionStatus,
 } from '../../types/session'
 import { createEnvelope } from '../../types/protocol'
-import { sessionIdFromBytes, uuid } from '../../utils/id'
+import { randomId, sessionIdFromBytes, uuid } from '../../utils/id'
 import type * as Y from 'yjs'
 
 export type SessionHandle = {
@@ -23,8 +24,20 @@ export type SessionHandle = {
   accessSecret?: string
 }
 
+/**
+ * Presence is per tab, not per user: two tabs (or windows) of the same browser
+ * share the IndexedDB identity, and deduping by userId made them invisible to
+ * each other. A fresh id per page load also lets stale entries from a reload
+ * simply expire.
+ */
+const TAB_INSTANCE = randomId(6)
+
 export class SessionManager {
   private discovery: DiscoveryService = createDiscoveryService()
+  private beacon = new RoomBeacon(
+    () => buildPeerOptions(),
+    (id) => peerManager.connectRaw(id),
+  )
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
   private current: SessionHandle | null = null
   private status: SessionStatus = 'idle'
@@ -75,12 +88,7 @@ export class SessionManager {
     await sessionRepository.saveSession(record)
 
     this.status = 'discovering'
-    await this.discovery.announce({
-      sessionId,
-      peerId,
-      userId: identity.userId,
-      displayName: identity.displayName,
-    })
+    await this.announcePresence(sessionId, peerId, identity)
     this.startHeartbeat(sessionId, peerId, identity)
 
     const handle: SessionHandle = {
@@ -137,16 +145,12 @@ export class SessionManager {
     }
 
     this.status = 'discovering'
-    await this.discovery.announce({
-      sessionId,
-      peerId,
-      userId: identity.userId,
-      displayName: identity.displayName,
-    })
+    await this.announcePresence(sessionId, peerId, identity)
     this.startHeartbeat(sessionId, peerId, identity)
 
+    // Newcomer dials everyone it knows about (openshare-style).
     const peers = await this.discoverSessionPeers(sessionId)
-    await this.connectAndSync(peers)
+    await this.connectAndSync(peers, true)
 
     const roomName =
       existing?.roomName ||
@@ -180,34 +184,110 @@ export class SessionManager {
     return this.joinSession(sessionId, record.accessSecret)
   }
 
-  async discoverSessionPeers(sessionId: string): Promise<DiscoveredPeer[]> {
-    const peers = await this.discovery.getPeers(sessionId)
-    const myId = peerManager.getPeerId()
-    // Keep only the freshest peerId per logical userId (drops stale reconnect leftovers).
-    const newestByUser = new Map<string, DiscoveredPeer>()
-    for (const p of peers) {
-      if (p.peerId === myId) continue
-      if (p.userId === this.userId) continue // never dial our own other tabs as "remote" preferred path… allow mesh for multi-tab? skip same userId
-      const prev = newestByUser.get(p.userId)
-      if (!prev || p.lastSeen > prev.lastSeen) newestByUser.set(p.userId, p)
+  private presenceId(): string {
+    return `${this.userId ?? 'anon'}:${TAB_INSTANCE}`
+  }
+
+  /**
+   * Register presence on both rendezvous paths:
+   * 1. Room beacon over PeerJS signaling (works with zero backend; primary).
+   * 2. Optional HTTP discovery (local Express / Vercel /api) — best effort only,
+   *    because Vercel serverless instances do not share memory.
+   */
+  private async announcePresence(
+    sessionId: string,
+    peerId: string,
+    identity: { userId: string; displayName: string },
+  ) {
+    const self: RosterEntry = {
+      peerId,
+      presenceId: this.presenceId(),
+      displayName: identity.displayName,
     }
-    const filtered = [...newestByUser.values()]
-    p2pDebug('info', 'SessionManager', 'Discovered peers (deduped by userId)', {
-      raw: peers.length,
+    const beaconReady = this.beacon.start(sessionId, self, (peers, reason) => {
+      if (reason === 'welcome' || reason === 'roster') {
+        const connected = new Set(peerManager.getConnectedPeers())
+        const missing = peers.map((p) => p.peerId).filter((id) => !connected.has(id))
+        // Members learning of others via the beacon dial them; the glare rule
+        // keeps exactly one connection per pair.
+        if (missing.length) void this.dialAndSync(missing, reason === 'welcome')
+      }
+    })
+    await Promise.allSettled([beaconReady, this.httpAnnounce(sessionId, peerId, identity)])
+  }
+
+  private async httpAnnounce(
+    sessionId: string,
+    peerId: string,
+    identity: { userId: string; displayName: string },
+  ) {
+    try {
+      await this.discovery.announce({
+        sessionId,
+        peerId,
+        userId: this.presenceId(),
+        displayName: identity.displayName,
+      })
+    } catch (err) {
+      p2pDebug('warn', 'SessionManager', 'HTTP discovery unavailable — relying on room beacon', String(err))
+    }
+  }
+
+  private async dialAndSync(peerIds: string[], force: boolean) {
+    await peerManager.connectMesh(peerIds, force)
+    for (const id of peerManager.getConnectedPeers()) syncEngine.synchronizePeer(id)
+    this.status =
+      peerManager.getConnectedPeers().length > 0 ? 'fully_synchronized' : 'waiting_for_peer'
+  }
+
+  async discoverSessionPeers(sessionId: string): Promise<DiscoveredPeer[]> {
+    let httpPeers: DiscoveredPeer[] = []
+    try {
+      httpPeers = await this.discovery.getPeers(sessionId)
+    } catch (err) {
+      p2pDebug('warn', 'SessionManager', 'HTTP discovery getPeers failed', String(err))
+    }
+    const now = Date.now()
+    const beaconPeers: DiscoveredPeer[] = this.beacon.getRoster().map((p) => ({
+      peerId: p.peerId,
+      userId: p.presenceId,
+      displayName: p.displayName,
+      lastSeen: now,
+    }))
+
+    const myId = peerManager.getPeerId()
+    const me = this.presenceId()
+    // Keep only the freshest peerId per tab presence (drops stale reconnect leftovers).
+    const newest = new Map<string, DiscoveredPeer>()
+    for (const p of [...httpPeers, ...beaconPeers]) {
+      if (p.peerId === myId || p.userId === me) continue
+      const prev = newest.get(p.userId)
+      if (!prev || p.lastSeen > prev.lastSeen) newest.set(p.userId, p)
+    }
+    const filtered = [...newest.values()]
+    p2pDebug('info', 'SessionManager', 'Discovered peers', {
+      http: httpPeers.length,
+      beacon: beaconPeers.length,
       filtered,
       myId,
     })
     return filtered
   }
 
-  private async connectAndSync(peers: DiscoveredPeer[]) {
+  private async connectAndSync(peers: DiscoveredPeer[], force = false) {
     this.status = 'synchronizing'
     p2pDebug('info', 'SessionManager', 'connectAndSync start', {
       targets: peers.map((p) => p.peerId),
+      force,
     })
-    await peerManager.connectMesh(peers.map((p) => p.peerId))
-    // Give ICE time (especially on LAN with local signaling)
-    await new Promise((r) => setTimeout(r, 4000))
+    await peerManager.connectMesh(
+      peers.map((p) => p.peerId),
+      force,
+    )
+    // Give ICE a moment, then exit as soon as one link is up.
+    for (let i = 0; i < 8 && peers.length && peerManager.getConnectedPeers().length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 500))
+    }
     for (const peerId of peerManager.getConnectedPeers()) {
       syncEngine.synchronizePeer(peerId)
       p2pDebug('ok', 'SessionManager', `Yjs sync requested with ${peerId}`)
@@ -234,6 +314,7 @@ export class SessionManager {
     const sessionId = this.current?.sessionId
     const peerId = peerManager.getPeerId()
     this.stopHeartbeat()
+    this.beacon.stop()
     if (sessionId && peerId) {
       try {
         await this.discovery.leave(sessionId, peerId)
@@ -247,11 +328,19 @@ export class SessionManager {
     this.status = 'idle'
   }
 
+  /** Best-effort synchronous teardown for pagehide (no awaits possible). */
+  releaseOnUnload(): void {
+    if (!this.current) return
+    this.stopHeartbeat()
+    this.beacon.stop()
+    void peerManager.disconnect()
+  }
+
   /** Refresh mesh from discovery (call on visibility / reconnect). */
   async refreshMesh(): Promise<void> {
     if (!this.current) return
     const peers = await this.discoverSessionPeers(this.current.sessionId)
-    await this.connectAndSync(peers)
+    await this.connectAndSync(peers, true)
     this.status =
       peerManager.getConnectedPeers().length > 0 ? 'fully_synchronized' : 'waiting_for_peer'
   }
@@ -263,20 +352,14 @@ export class SessionManager {
   ) {
     this.stopHeartbeat()
     this.heartbeatTimer = setInterval(() => {
-      void this.discovery
-        .announce({
-          sessionId,
-          peerId,
-          userId: identity.userId,
-          displayName: identity.displayName,
-        })
+      void this.httpAnnounce(sessionId, peerId, identity)
         .then(async () => {
           const peers = await this.discoverSessionPeers(sessionId)
           const connected = new Set(peerManager.getConnectedPeers())
           const missing = peers.map((p) => p.peerId).filter((id) => !connected.has(id))
           if (missing.length) {
             p2pDebug('info', 'SessionManager', 'Heartbeat connecting missing peers', missing)
-            await peerManager.connectMesh(missing)
+            await peerManager.connectMesh(missing, true)
             await new Promise((r) => setTimeout(r, 1500))
             for (const id of peerManager.getConnectedPeers()) {
               syncEngine.synchronizePeer(id)
@@ -404,3 +487,9 @@ export class SessionManager {
 }
 
 export const sessionManager = new SessionManager()
+
+// Free the room beacon id and close links right away when the tab goes away,
+// so remaining members detect it and one of them takes over the beacon.
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => sessionManager.releaseOnUnload())
+}

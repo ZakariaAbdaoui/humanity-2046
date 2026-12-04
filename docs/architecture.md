@@ -34,6 +34,27 @@ Why not DHT / full libp2p?
 
 Discovery never sees chat, Yjs updates, game actions, or images.
 
+### Room beacon (primary rendezvous, no backend)
+
+The HTTP discovery above is now **optional**. Vercel serverless functions do
+not share memory between instances, so a creator and a joiner could hit
+different instances and never see each other.
+
+The primary path mirrors openshare.app's per-room signaling, but runs on the
+PeerJS signaling server we already use:
+
+1. A member claims the deterministic PeerJS id `h2046-room-<sessionId>` (the beacon).
+2. If the id is taken, the member connects to it and sends `join`; the beacon
+   replies `welcome` with every member's mesh `peerId` (ids + names only).
+3. **The newcomer dials everyone** (forced dial); simultaneous dials resolve via
+   the lexicographic glare rule.
+4. If the beacon holder leaves, members' beacon links close (watchdog on ICE
+   `failed`/`disconnected`), they race to claim the id, and the winner becomes
+   the new beacon.
+
+Presence is per tab (`userId:tabInstance`), so two tabs of one browser can join
+the same session.
+
 ## Distributed synchronization
 
 - **Transport:** PeerJS binary/JSON envelopes (`protocol.ts`).
