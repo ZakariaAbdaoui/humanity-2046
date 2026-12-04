@@ -1,214 +1,146 @@
 # HUMANITY 2046
 
-## Restitution du défi AXOPEN « Débranchez le serveur ! »
+Musée interactif décentralisé réalisé pour la **Nuit de l'Info 2026**. Il répond au sujet national (les avancées de l'humanité de 2006 à 2046) et au défi AXOPEN **« Débranchez le serveur ! »**.
 
 - [Dépôt du code source](https://github.com/ZakariaAbdaoui/humanity-2046)
 - [Version hébergée du musée](https://humanity-2046-ten.vercel.app/)
 - [Parcours de démonstration pour le jury](docs/guide-jury-axopen.md)
 
-### Comment deux visiteurs échangent une œuvre ou un message
+> Les œuvres spéculatives (après 2026) sont signalées comme telles et ne sont pas présentées comme des faits historiques.
 
-**Dans une salle**, les navigateurs ouvrent des canaux de données WebRTC avec PeerJS. Un message de chat, une contribution ou un coup de jeu modifie un document Yjs local. Notre adaptateur transmet les modifications aux pairs connectés. À la connexion, les navigateurs comparent leurs vecteurs d’état pour retrouver les modifications manquantes. Ce choix permet à un visiteur de rejoindre une partie en cours et de conserver sa copie dans IndexedDB. [Adaptateur Yjs](src/core/sync/YjsPeerAdapter.ts)
+## Le projet
 
-**Dans le catalogue public**, un navigateur annonce les identifiants des œuvres qu’il partage. Un autre navigateur demande uniquement les œuvres qui lui manquent, reçoit les fiches et les photos par WebRTC, puis confirme leur enregistrement dans IndexedDB. Cette méthode évite de renvoyer toutes les photos à chaque visite. Un nouvel arrivant peut obtenir une œuvre auprès de tout pair connecté qui en possède une copie. [Synchronisation du catalogue](src/core/persistence/PublicCatalogue.ts)
+Le visiteur parcourt un catalogue et une frise chronologique, puis peut :
 
-### Pourquoi conserver quelques services réseau ?
+- publier une œuvre (titre, description, photo) dans le catalogue partagé ;
+- créer ou rejoindre une salle pour discuter en pair à pair ;
+- jouer à un memory à plusieurs (deux cartes par tour, scores individuels, tours alternés) ;
+- se déconnecter, retrouver sa copie locale, puis se resynchroniser avec les autres visiteurs ;
+- masquer une œuvre sur son propre appareil.
 
-| Composant | Rôle dans le musée |
+## Nos choix pour le P2P
+
+### Principe
+
+Aucun serveur ne relaie le contenu de l'application. Les messages, les œuvres publiées, les photos et les coups de jeu passent directement d'un navigateur à l'autre par des **canaux de données WebRTC**, ouverts avec **PeerJS**. Chaque navigateur garde sa copie dans **IndexedDB**.
+
+### Dans une salle : Yjs sur PeerJS
+
+Un message de chat, une contribution ou un coup de jeu modifie un document **Yjs** (un CRDT) local. Notre adaptateur envoie les modifications aux pairs connectés. À chaque connexion, les deux navigateurs échangent leurs vecteurs d'état et ne s'envoient que les modifications qui manquent à l'autre. Un visiteur peut donc rejoindre une partie en cours ou revenir après une coupure sans perdre l'historique.
+
+Nous avons écrit notre propre adaptateur plutôt que d'utiliser `y-webrtc`, pour réutiliser la connexion PeerJS déjà ouverte et garder la main sur le format des messages (enveloppes JSON et trames binaires pour les mises à jour Yjs).
+
+- [Adaptateur Yjs](src/core/sync/YjsPeerAdapter.ts)
+- [Gestion des connexions PeerJS](src/core/p2p/PeerManager.ts)
+
+Pour éviter que deux pairs s'appellent en même temps, seul celui dont l'identifiant est le plus petit (ordre lexicographique) ouvre la connexion.
+
+### Dans le catalogue public : échange des œuvres manquantes
+
+Un navigateur annonce les identifiants des œuvres qu'il possède. Un autre ne demande que celles qui lui manquent, reçoit les fiches et les photos (compressées avant l'envoi) par WebRTC, puis confirme leur enregistrement dans IndexedDB. Les photos ne sont donc pas renvoyées à chaque visite, et un nouvel arrivant peut obtenir une œuvre auprès de n'importe quel pair connecté qui en a une copie. La fiche d'une œuvre affiche combien de pairs connectés en ont confirmé une copie.
+
+- [Synchronisation du catalogue](src/core/persistence/PublicCatalogue.ts)
+- [Balise de salle PeerJS](src/core/p2p/RoomBeacon.ts)
+
+### Les services réseau que nous gardons
+
+WebRTC ne peut pas fonctionner sans aide pour que deux navigateurs se trouvent. Nous gardons donc le minimum :
+
+| Composant | Rôle |
 |---|---|
 | Hébergement Vercel | Distribue le site compilé et ses ressources statiques. |
-| Découverte et signalisation PeerJS | La présence associe les salles aux identifiants de pairs. La signalisation aide les navigateurs à établir leurs connexions WebRTC. |
-| STUN et TURN | STUN aide à trouver un chemin direct. Si le réseau le nécessite, TURN relaie les paquets WebRTC chiffrés. Une fonction peut fournir les identifiants de connexion au relais. |
-| Connexion visiteur facultative | Une fonction sans base de comptes crée ou vérifie une clé privée pour retrouver une identité sur plusieurs appareils. |
+| Découverte (`/api/sessions/...`) | Associe un identifiant de salle stable aux identifiants PeerJS des pairs présents. Ne stocke que la présence, en mémoire, avec expiration après 25 s sans signe de vie. Refuse toute requête contenant un champ de contenu (`message`, `chat`, `yjs`, `game`, `image`…). |
+| Signalisation PeerJS | Échange les informations nécessaires pour établir la connexion WebRTC (serveur cloud PeerJS par défaut). |
+| STUN / TURN | STUN aide à trouver un chemin direct. Quand le réseau l'empêche, TURN relaie les paquets WebRTC, qui restent chiffrés. `/api/turn` fournit des identifiants temporaires. |
+| Connexion visiteur (facultative) | `POST /api/visitor-login` crée ou vérifie une clé privée pour retrouver la même identité sur plusieurs appareils. Aucune base de comptes, aucun contenu reçu. |
 
-Le contenu collaboratif circule sur les canaux WebRTC. Les fonctions applicatives ne reçoivent ni les messages, ni les photos publiées, ni les coups de jeu. La disponibilité d’une publication dépend des pairs qui en conservent une copie. Le masquage d’une œuvre agit dans le navigateur du visiteur.
+Ces fonctions ne reçoivent jamais les messages, les photos ni les coups de jeu. La disponibilité d'une œuvre dépend des pairs qui en gardent une copie : si tous sont hors ligne, la diffusion reprend quand l'un d'eux revient.
 
-**Vérification sur le site hébergé.** Deux navigateurs Chrome indépendants sur un même ordinateur ont échangé une œuvre, confirmé sa réception, envoyé des messages dans les deux sens et alterné deux tours de jeu. Le test entre un téléphone en données mobiles et un ordinateur en Wi-Fi reste à confirmer.
+## Limites connues
 
-Decentralized interactive museum for **Nuit de l'Info 2026**, answering the national subject (achievements 2006–2046) and the AXOPEN challenge **Débranchez le serveur !**.
+- **Authentification faible** : WebRTC chiffre le transport, mais les pairs ne sont pas authentifiés. Les pseudonymes sont locaux et un pair malveillant peut envoyer des données invalides (elles sont filtrées par le protocole, pas prouvées cryptographiquement).
+- **Pas de modération centrale** : le masquage d'une œuvre est personnel. Un visiteur peut publier une information erronée.
+- **Triche possible** : les règles du jeu sont appliquées par chaque client.
+- **Secret d'invitation** : il est partagé entre visiteurs et n'est pas vérifié par un serveur après l'entrée dans la salle.
+- **Découverte en mémoire** : sur Vercel, la présence n'est pas partagée entre toutes les instances serverless. La balise de salle PeerJS compense pour retrouver les pairs.
+- **Stockage local** : effacer les données du navigateur supprime la copie locale. L'export JSON (page Archives) permet de la sauvegarder.
+- **Clé visiteur** : une clé perdue ne peut être ni récupérée ni révoquée.
 
-Collaborative chat, shared exhibits, game state, and CRDT updates travel over **PeerJS / WebRTC data channels**. A tiny discovery service only maps `sessionId → peerId` presence. Local replicas live in **IndexedDB**.
+## Coût
 
-> Speculative exhibits are clearly labeled and are **not** presented as historical facts.
+Nous évitons un serveur de discussion, un serveur de jeu et une base de données centrale pour les œuvres. Il reste l'hébergement statique, quelques fonctions serverless, la signalisation et le trafic TURN, qui peuvent coûter de l'argent selon l'usage. Nous n'avons pas mesuré précisément les économies réalisées.
 
-## 1. Project overview
-
-Visitors explore a catalogue/timeline museum, then create or join a collaborative session to:
-
-- chat peer-to-peer
-- contribute shared future inventions
-- compete in a memory-card game with two flips per turn and individual scores
-- disconnect, restore from local storage, and merge with returning peers
-
-## 2. National subject
-
-Museum of humanity’s path from 2006 to 2046, mixing documented milestones and educational speculative futures after a fictional 2026→2046 time incident.
-
-## 3. AXOPEN interpretation
-
-See [`docs/challenge-compliance.md`](docs/challenge-compliance.md). Core rule: **application collaboration is not relayed by our backend**.
-
-## 4. Implemented functionality
-
-| Feature | Status |
-|---|---|
-| Catalogue + timeline + exhibit detail | Implemented |
-| Historical vs speculative labeling | Implemented |
-| Session create / invite / join | Implemented |
-| PeerJS mesh + deterministic dial | Implemented |
-| Ephemeral discovery (presence only) | Implemented |
-| Yjs sync over PeerJS adapter | Implemented |
-| IndexedDB persistence (`y-indexeddb`) | Implemented |
-| P2P chat (via shared Yjs doc) | Implemented |
-| Shared exhibit contributions | Implemented |
-| Turn-based multiplayer memory cards | Implemented |
-| Local archives export/import | Implemented |
-| Accessibility settings + keyboard cards | Basic |
-| Multi-device jury demo measurements | Pending live run |
-| User photo chunk transfer | Planned |
-| TURN / self-hosted PeerServer prod | Configurable / pending |
-
-## 5. Technology stack
-
-React 19, TypeScript, Vite, Tailwind CSS v4, React Router, PeerJS, Yjs, y-indexeddb, Zod, Vitest, Express (discovery only).
-
-## 6–14. Architecture deep dive
-
-- Architecture: [`docs/architecture.md`](docs/architecture.md)
-- Protocol: [`docs/protocol.md`](docs/protocol.md)
-- Recovery scenarios A–G: [`docs/recovery.md`](docs/recovery.md)
-- Team contracts: [`docs/team-contracts.md`](docs/team-contracts.md)
-- Backlog: [`docs/backlog.md`](docs/backlog.md)
-
-### PeerJS integration
-
-`PeerManager` wraps `peerjs` `Peer` + `DataConnection` (`reliable: true`). Message framing supports JSON envelopes and binary frames for Yjs updates. Lexicographic peer-id rule avoids duplicate dials.
-
-### Distributed state
-
-`YjsPeerAdapter` exchanges `STATE_VECTOR` / `SYNC_RESPONSE` / `CRDT_UPDATE` over PeerJS. We do **not** use `y-webrtc`.
-
-### Discovery
-
-`infrastructure/discovery/server.mjs` — announce / list / leave. TTL heartbeats. Rejects bodies containing collaborative payload keys.
-
-### Persistence
-
-Session index + identity in IndexedDB; Yjs updates via `y-indexeddb`; export/import JSON backups.
-
-## 15. Infrastructure justification
-
-| Piece | Why |
-|---|---|
-| Static SPA | Serves museum UI/assets |
-| PeerServer (cloud default) | WebRTC signaling only |
-| Discovery `:8787` | Stable `sessionId` ≠ volatile `peerId` |
-| IndexedDB | Local-first ownership |
-
-Optional visitor login uses a single stateless function, `POST /api/visitor-login`. It issues a random 256-bit private visitor key and verifies possession to restore the same public visitor ID across devices. Save the key privately. A lost key cannot be recovered or revoked. Guest access and existing local profiles work offline. Login restores identity only. Joining a room synchronizes its data over WebRTC. The login endpoint stores no accounts, receives no collaboration content, and grants no moderation or room privileges.
-
-No central DB for chat/game/exhibits.
-
-## 16. Security & privacy limitations
-
-WebRTC encrypts transport, but peers are not strongly authenticated. Display names and user ids are local. Malicious peers can send junk (validated/rejected at protocol layer, not cryptographically proven). Client rules do not prevent cheating. Invitation secrets are optional shared knowledge, not server-enforced ACLs after join.
-
-## 17. Cost comparison (honest)
-
-| Architecture | Typical collab MVP |
-|---|---|
-| Classic socket server + DB | Always-on VM/DB + bandwidth for all messages |
-| HUMANITY 2046 | Static host (~€0–few €) + tiny discovery + free/cheap signaling |
-
-Savings are real for **collaboration traffic**, not a claim of zero carbon or infinite scale.
-
-## 18. Performance measurements
-
-Not fabricated. After multi-device tests, record: bundle size (`npm run build`), discovery payload sizes, sync latency, PeerJS bytes if measurable.
-
-## 19. Installation
-
-```bash
-npm install
-```
-
-## 20. Deployment / local run
-
-Terminal A — discovery:
-
-```bash
-npm run dev:discovery
-```
-
-Terminal B — frontend:
-
-```bash
-npm run dev
-```
-
-Open `http://127.0.0.1:5173`.
-
-Production: build with `npm run build`, host `dist/` statically, run discovery on a small always-on process, set `VITE_DISCOVERY_URL`, optionally self-host PeerServer.
-
-### TURN setup (needed across different devices/networks)
-
-Two tabs on one PC connect with STUN alone. **Different devices** often do not:
-behind a symmetric NAT (a different public port per destination — common on
-mobile data, campus and event Wi-Fi) or Wi-Fi client isolation, WebRTC needs a
-**TURN relay**. TURN is explicitly allowed by the challenge; it only forwards
-encrypted WebRTC packets and never sees app data in clear.
-
-The debug panel tells you which case you are in: `ice.turn: false` plus an
-`ICE failed … no TURN relay configured` line means you need this.
-
-**Production (Vercel)** — set ONE provider in Project → Settings → Environment
-Variables; `/api/turn` mints short-lived credentials so no secret ships in the bundle:
-
-| Provider | Env vars |
-|---|---|
-| Cloudflare Realtime TURN (free tier) | `CF_TURN_KEY_ID`, `CF_TURN_API_TOKEN` |
-| Metered.ca (free tier) | `METERED_DOMAIN` (e.g. `yourapp.metered.live`), `METERED_API_KEY` |
-| Static credential (e.g. a Metered TURN credential) | `TURN_URLS` (comma-separated), `TURN_USERNAME`, `TURN_CREDENTIAL` |
-
-**Local dev / LAN demo** — put static credentials in `.env.local`
-(`VITE_TURN_URLS`, `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL`) or point
-`VITE_TURN_ENDPOINT` at a deployed `/api/turn`.
-
-**Prove the relay works without a second network:** open the session with
-`?relay=1` on both tabs (or set localStorage `h2046.forceRelay=1`). All traffic
-is then forced through TURN; the debug snapshot shows `ice.relayOnly: true`.
-
-## 21. Testing results (actual)
+## Tests
 
 ```bash
 npm test
 ```
 
-Automated: protocol framing, message dedupe, deterministic shuffle, memory reducer validation.
+Tests unitaires : découpage des messages, dédoublonnage, identifiants, mélange déterministe des cartes et règles du memory.
 
-Three isolated Chrome profiles on one computer verified chat delivery, late-join catch-up, offline IndexedDB recovery, identical boards, and exclusive alternating turns. Physical multi-device WebRTC jury scenario: **to be executed and recorded** (not claimed until run).
+Vérifié à la main sur le site hébergé : deux navigateurs Chrome indépendants sur un même ordinateur ont échangé une œuvre, confirmé sa réception, échangé des messages dans les deux sens et alterné les tours de jeu. Trois profils Chrome isolés ont aussi permis de vérifier l'arrivée en cours de partie et la reprise hors ligne depuis IndexedDB.
 
-## 22. Team responsibilities
+**Reste à confirmer** : un test entre un téléphone en données mobiles et un ordinateur en Wi-Fi.
 
-See [`docs/team-contracts.md`](docs/team-contracts.md) and [`docs/backlog.md`](docs/backlog.md).
+## Lancer le projet en local
 
-## 23. Live demonstration URL
+Installation :
 
-https://humanity-2046-ten.vercel.app
+```bash
+npm install
+```
 
-## 24. Licenses & acknowledgments
+Terminal A, service de découverte :
 
-- PeerJS — MIT
-- Yjs / y-indexeddb — MIT
-- React / Vite — MIT
-- Challenge brief — AXOPEN / Nuit de l'Info 2026
+```bash
+npm run dev:discovery
+```
 
-## Repository note
+Terminal B, application :
 
-This project was scaffolded as a **new** codebase. The previously opened `crypto/` workspace was an unrelated educational replay-attack lab and was not modified.
+```bash
+npm run dev
+```
 
-### Public catalogue distribution
+Puis ouvrir `http://127.0.0.1:5173`.
 
-Publishing to the shared catalogue is selected by default. Uncheck it for a personal entry. Earlier local entries stay private. A separate WebRTC network discovers museum visitors through a PeerJS room beacon. Peers announce exhibit IDs, request missing entries, and acknowledge receipt after IndexedDB saves the copy. The exhibit page counts acknowledgements from currently connected peers. A later visitor can receive an exhibit from any online copy holder. When every holder is offline, distribution resumes when one returns. Public contributions are visitor-supplied and have no centralized moderation.
+Pour tester depuis d'autres appareils du réseau local, copier `.env.example` en `.env.local` et remplacer l'adresse IP par celle de votre machine. `npm run dev:signaling` lance un serveur PeerJS local si vous ne voulez pas utiliser le service cloud.
 
-[Guide de démonstration pour le jury AXOPEN](docs/guide-jury-axopen.md)
+Build de production :
+
+```bash
+npm run build
+```
+
+### Configurer TURN (appareils sur des réseaux différents)
+
+Deux onglets sur un même ordinateur se connectent avec STUN seul. Deux appareils différents n'y arrivent souvent pas (NAT symétrique sur les données mobiles, Wi-Fi d'événement avec isolation des clients) : il faut alors un relais TURN, autorisé par le défi.
+
+Le panneau de debug indique le cas : `ice.turn: false` avec la ligne `ICE failed … no TURN relay configured` signifie qu'il faut configurer TURN.
+
+**En production (Vercel)**, définir un seul fournisseur dans les variables d'environnement du projet. `/api/turn` génère des identifiants temporaires, donc aucun secret n'est inclus dans le site :
+
+| Fournisseur | Variables |
+|---|---|
+| Cloudflare Realtime TURN | `CF_TURN_KEY_ID`, `CF_TURN_API_TOKEN` |
+| Metered.ca | `METERED_DOMAIN`, `METERED_API_KEY` |
+| Identifiants fixes | `TURN_URLS` (séparées par des virgules), `TURN_USERNAME`, `TURN_CREDENTIAL` |
+
+**En local**, mettre des identifiants fixes dans `.env.local` (`VITE_TURN_URLS`, `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL`) ou faire pointer `VITE_TURN_ENDPOINT` vers un `/api/turn` déployé.
+
+**Vérifier le relais sans second réseau** : ajouter `?relay=1` à l'adresse dans les deux onglets (ou définir `h2046.forceRelay=1` dans le localStorage). Tout le trafic passe alors par TURN et le panneau de debug affiche `ice.relayOnly: true`.
+
+## Technologies
+
+React 19, TypeScript, Vite, Tailwind CSS 4, React Router, PeerJS, Yjs, y-indexeddb, Zod, Vitest. Express sert uniquement au service de découverte local.
+
+## Documentation
+
+- [Architecture](docs/architecture.md)
+- [Protocole des messages](docs/protocol.md)
+- [Scénarios de reprise](docs/recovery.md)
+- [Conformité au défi](docs/challenge-compliance.md)
+
+## Licences
+
+Code sous licence MIT (voir [LICENSE](LICENSE)). PeerJS, Yjs, y-indexeddb, React et Vite sont sous licence MIT. Sujet du défi : AXOPEN / Nuit de l'Info 2026.
