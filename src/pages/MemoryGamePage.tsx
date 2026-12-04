@@ -21,7 +21,7 @@ import { uuid } from '../utils/id'
 type Deck = 'catalogue' | 'chefs'
 type Level = 'facile' | 'normal' | 'expert'
 
-/** Chefs-d'œuvre du domaine public, livrés localement (public/masterpieces, hors ligne). */
+/** Chefs-d'œuvre du domaine public, déjà livrés avec le jeu MEMORIA (hors ligne). */
 const MASTERPIECES: MemoryPairInput[] = [
   ['mona-lisa', 'La Joconde — Léonard de Vinci'],
   ['nuit-etoilee', 'La Nuit étoilée — Vincent van Gogh'],
@@ -32,7 +32,7 @@ const MASTERPIECES: MemoryPairInput[] = [
   ['metzinger', 'Portrait de Jean Metzinger — Robert Delaunay'],
 ].map(([id, label]) => ({
   pairId: `art:${id}`,
-  imageSrc: `/masterpieces/${id}.jpg`,
+  imageSrc: `/memoria/masterpieces/${id}.jpg`,
   label,
   hint: `Chef-d'œuvre : ${label}`,
 }))

@@ -1,19 +1,21 @@
 import type { ConnectionStatus } from '../types/session'
+import { IconAlert, IconUsers, IconWifi } from './ui/Icons'
 
 const labels: Record<string, string> = {
-  idle: 'Idle',
-  connecting: 'Connecting',
-  discovering: 'Discovering peers',
-  connected: 'Connected',
-  synchronizing: 'Synchronizing',
-  fully_synchronized: 'Fully synchronized',
-  reconnecting: 'Reconnecting',
-  offline: 'Offline',
-  restoring_local: 'Restoring local session',
-  waiting_for_peer: 'Waiting for another peer',
-  sync_error: 'Synchronization error',
+  idle: 'En attente',
+  connecting: 'Connexion…',
+  discovering: 'Recherche de pairs',
+  connected: 'Connecté',
+  synchronizing: 'Synchronisation…',
+  fully_synchronized: 'Entièrement synchronisé',
+  reconnecting: 'Reconnexion…',
+  offline: 'Hors ligne',
+  restoring_local: 'Restauration de la session locale',
+  waiting_for_peer: "En attente d'un autre pair",
+  sync_error: 'Erreur de synchronisation',
 }
 
+/** Barre d'état de connexion — région « live » annoncée aux lecteurs d'écran. */
 export function SessionStatusBar({
   status,
   sessionId,
@@ -27,24 +29,31 @@ export function SessionStatusBar({
       ? 'error'
       : status.status === 'fully_synchronized' || status.status === 'connected'
         ? 'online'
-        : 'sync'
+        : status.status === 'idle'
+          ? ''
+          : 'sync'
 
   return (
-    <div className="panel" role="status" aria-live="polite" style={{ marginBottom: '1rem' }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'center' }}>
+    <div className="card status-bar" role="status" aria-live="polite">
+      <span className="status-item" style={{ color: 'var(--ink)' }}>
         <span className={`status-dot ${dotClass}`} aria-hidden="true" />
         <strong>{labels[status.status] ?? status.status}</strong>
-        <span>
-          {online} peer{online === 1 ? '' : 's'} connected
-          {status.peerId ? ` · you: ${status.peerId.slice(0, 8)}…` : ''}
+      </span>
+      <span className="status-item">
+        <IconUsers />
+        {online} pair{online > 1 ? 's' : ''} connecté{online > 1 ? 's' : ''}
+      </span>
+      {status.peerId ? (
+        <span className="status-item">
+          <IconWifi /> vous : <code>{status.peerId.slice(0, 8)}…</code>
         </span>
-        {sessionId ? (
-          <span style={{ color: 'var(--muted)' }}>Session {sessionId.slice(0, 12)}…</span>
-        ) : null}
-        {status.lastError ? (
-          <span style={{ color: 'var(--danger)' }}>{status.lastError}</span>
-        ) : null}
-      </div>
+      ) : null}
+      {sessionId ? <span className="status-item">Session {sessionId.slice(0, 12)}…</span> : null}
+      {status.lastError ? (
+        <span className="status-item" style={{ color: 'var(--danger)' }}>
+          <IconAlert style={{ color: 'var(--danger)' }} /> {status.lastError}
+        </span>
+      ) : null}
     </div>
   )
 }

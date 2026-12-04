@@ -1,56 +1,111 @@
 import { useEffect, useState } from 'react'
+import { PageHeader } from '../components/ui'
+import { IconCheck, IconEye, IconType } from '../components/ui/Icons'
+import {
+  applyFontScale,
+  applyReduceMotion,
+  getFontScale,
+  getReduceMotion,
+} from '../utils/preferences'
+
+const COMMITMENTS = [
+  "Lien « Aller au contenu » sur chaque page",
+  'Catalogue, chronologie et cartes de mémoire utilisables au clavier',
+  "Région « live » pour l'état de connexion de la session",
+  'Badges historique / spéculatif distingués par la forme et le texte, pas seulement la couleur',
+  'Contrastes conformes AA dans les deux thèmes (Salon et Hall)',
+]
 
 export function AccessibilityPage() {
-  const [fontScale, setFontScale] = useState(() => Number(localStorage.getItem('h2046.fontScale') || 1))
-  const [reduceMotion, setReduceMotion] = useState(
-    () => localStorage.getItem('h2046.reduceMotion') === '1',
-  )
+  const [fontScale, setFontScale] = useState(getFontScale)
+  const [reduceMotion, setReduceMotion] = useState(getReduceMotion)
 
-  useEffect(() => {
-    document.documentElement.style.fontSize = `${fontScale * 100}%`
-    localStorage.setItem('h2046.fontScale', String(fontScale))
-  }, [fontScale])
-
-  useEffect(() => {
-    document.documentElement.dataset.reducedMotion = reduceMotion ? '1' : '0'
-    localStorage.setItem('h2046.reduceMotion', reduceMotion ? '1' : '0')
-  }, [reduceMotion])
+  // Les réglages s'appliquent immédiatement et sont restaurés au prochain chargement (main.tsx).
+  useEffect(() => applyFontScale(fontScale), [fontScale])
+  useEffect(() => applyReduceMotion(reduceMotion), [reduceMotion])
 
   return (
-    <section className="fade-up" style={{ display: 'grid', gap: '1rem', maxWidth: '40rem' }}>
-      <h1 className="display" style={{ margin: 0 }}>
-        Accessibility settings
-      </h1>
-      <p style={{ color: 'var(--muted)' }}>
-        The museum targets WCAG 2.2 AA principles: keyboard access, semantic structure, contrast,
-        reduced motion, and clear labels. Games expose face-down cards without revealing answers.
-      </p>
-      <label className="panel">
-        Text size ({Math.round(fontScale * 100)}%)
-        <input
-          type="range"
-          min={0.9}
-          max={1.4}
-          step={0.05}
-          value={fontScale}
-          onChange={(e) => setFontScale(Number(e.target.value))}
-          style={{ width: '100%' }}
-        />
-      </label>
-      <label className="panel" style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-        <input
-          type="checkbox"
-          checked={reduceMotion}
-          onChange={(e) => setReduceMotion(e.target.checked)}
-        />
-        Prefer reduced motion
-      </label>
-      <ul>
-        <li>Skip link on every page</li>
-        <li>Keyboard-operable catalogue, timeline, and memory cards</li>
-        <li>Live region for session connection status</li>
-        <li>Non-color badges for historical vs speculative exhibits</li>
-      </ul>
-    </section>
+    <div className="narrow" style={{ marginInline: 'auto' }}>
+      <PageHeader
+        kicker="Pour tous les visiteurs"
+        title="Accessibilité"
+        lead="Le musée vise les principes WCAG 2.2 AA : accès clavier, structure sémantique, contrastes, mouvement réduit et libellés clairs."
+      />
+
+      <div className="stack fade-up">
+        <section className="card">
+          <div className="setting">
+            <div className="cluster" style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }}>
+              <span className="fact-icon" aria-hidden="true">
+                <IconType />
+              </span>
+              <div>
+                <h2>Taille du texte</h2>
+                <p>Agrandit l&apos;ensemble de l&apos;interface.</p>
+              </div>
+            </div>
+            <span className="value-pill" aria-hidden="true">
+              {Math.round(fontScale * 100)} %
+            </span>
+          </div>
+          <div className="range-row">
+            <span className="small" aria-hidden="true">
+              A
+            </span>
+            <input
+              type="range"
+              min={0.9}
+              max={1.4}
+              step={0.05}
+              value={fontScale}
+              onChange={(e) => setFontScale(Number(e.target.value))}
+              aria-label="Taille du texte"
+              aria-valuetext={`${Math.round(fontScale * 100)} %`}
+            />
+            <span style={{ fontSize: '1.3rem' }} aria-hidden="true">
+              A
+            </span>
+          </div>
+        </section>
+
+        <section className="card">
+          <label className="setting" style={{ cursor: 'pointer' }}>
+            <span className="cluster" style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }}>
+              <span className="fact-icon" aria-hidden="true">
+                <IconEye />
+              </span>
+              {/* Contenu « phrasing » uniquement dans un <label> (HTML valide) */}
+              <span>
+                <span className="setting-title">Réduire les animations</span>
+                <span className="setting-desc">Désactive transitions, apparitions et effets de retournement.</span>
+              </span>
+            </span>
+            <span className="switch">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={reduceMotion}
+                onChange={(e) => setReduceMotion(e.target.checked)}
+              />
+              <span className="switch-track" aria-hidden="true" />
+            </span>
+          </label>
+        </section>
+
+        <section className="card" aria-labelledby="commit-title">
+          <h2 id="commit-title" className="card-title" style={{ marginBottom: 'var(--space-4)' }}>
+            Nos engagements
+          </h2>
+          <ul className="check-list">
+            {COMMITMENTS.map((c) => (
+              <li key={c}>
+                <IconCheck />
+                <span>{c}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </div>
   )
 }

@@ -1,11 +1,14 @@
-import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { CATEGORIES, type ExhibitClassification } from '../data/catalogue'
+import { Alert, Field, FileDrop, PageHeader } from '../components/ui'
+import { IconCamera } from '../components/ui/Icons'
 import { loadOrCreateIdentity } from '../core/persistence/identity'
 import { userCatalogue, type UserExhibit } from '../core/persistence/UserCatalogue'
+import { CATEGORIES, type ExhibitClassification } from '../data/catalogue'
+import { categoryLabel } from '../data/eras'
 import { sessionManager } from '../features/sessions/SessionManager'
-import { compressImageFile } from '../utils/image'
 import { uuid } from '../utils/id'
+import { compressImageFile } from '../utils/image'
 
 export function PostCataloguePage() {
   const navigate = useNavigate()
@@ -25,6 +28,8 @@ export function PostCataloguePage() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState<string | null>(null)
+
+  const inSession = !!sessionManager.getCurrent()
 
   useEffect(() => {
     void loadOrCreateIdentity().then((id) => {
@@ -50,7 +55,7 @@ export function PostCataloguePage() {
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
     if (!imageDataUrl) {
-      setError('Please add a photo for the exhibit')
+      setError("Ajoutez une photographie pour l'œuvre")
       return
     }
     setBusy(true)
@@ -67,14 +72,14 @@ export function PostCataloguePage() {
         image: imageDataUrl,
         imageAlt: imageAlt.trim() || title.trim(),
         classification,
-        problemAddressed: problem.trim() || 'Visitor-contributed topic',
+        problemAddressed: problem.trim() || 'Sujet proposé par un visiteur',
         innovation: innovation.trim() || title.trim(),
-        impact: impact.trim() || 'Shared with the museum community',
+        impact: impact.trim() || 'Partagé avec la communauté du musée',
         sources:
           classification === 'speculative'
-            ? [{ label: 'Visitor contribution — speculative / not a historical claim' }]
-            : [{ label: 'Visitor-submitted historical note — verify independently' }],
-        imageAttribution: `Uploaded by ${authorName}`,
+            ? [{ label: 'Contribution de visiteur — spéculative, pas une affirmation historique' }]
+            : [{ label: 'Note historique proposée par un visiteur — à vérifier de manière indépendante' }],
+        imageAttribution: `Envoyée par ${authorName}`,
         tags: ['user-post', classification],
         authorId,
         authorName,
@@ -106,134 +111,145 @@ export function PostCataloguePage() {
   }
 
   return (
-    <section className="fade-up" style={{ display: 'grid', gap: '1.25rem', maxWidth: '40rem' }}>
-      <header>
-        <h1 className="display" style={{ margin: 0, fontSize: 'clamp(2rem, 5vw, 2.8rem)' }}>
-          Post to the catalogue
-        </h1>
-        <p style={{ color: 'var(--muted)' }}>
-          Add an exhibit with a photograph. Speculative futures must stay clearly labeled. Photos are
-          stored locally; if you are in a collaborative session you can also share the post with peers.
-        </p>
-        <p>
-          <Link to="/museum">← Back to catalogue</Link>
-          {' · '}
-          <Link to="/login">Optional login</Link>
-        </p>
-      </header>
+    <div className="narrow" style={{ marginInline: 'auto' }}>
+      <PageHeader
+        back={{ to: '/museum', label: 'Retour au catalogue' }}
+        kicker="Contribuer"
+        title="Publier une œuvre"
+        lead="Ajoutez une œuvre accompagnée d'une photographie. Les photos restent sur votre appareil ; en session collaborative, vous pouvez aussi la partager avec les autres visiteurs."
+      />
 
-      {error ? (
-        <p role="alert" style={{ color: 'var(--danger)' }}>
-          {error}
-        </p>
-      ) : null}
+      <form className="stack fade-up" onSubmit={onSubmit}>
+        {error ? <Alert>{error}</Alert> : null}
 
-      <form className="panel" onSubmit={onSubmit} style={{ display: 'grid', gap: '0.85rem' }}>
-        <label>
-          Title
-          <input value={title} onChange={(e) => setTitle(e.target.value)} required style={field} />
-        </label>
-        <div style={{ display: 'grid', gap: '0.75rem', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
-          <label>
-            Year
-            <input
-              type="number"
-              min={2006}
-              max={2046}
-              value={year}
-              onChange={(e) => setYear(Number(e.target.value))}
-              required
-              style={field}
-            />
-          </label>
-          <label>
-            Classification
-            <select
-              value={classification}
-              onChange={(e) => setClassification(e.target.value as ExhibitClassification)}
-              style={field}
-            >
-              <option value="speculative">Speculative future</option>
-              <option value="historical">Historical (documented)</option>
+        {/* 1. L'essentiel */}
+        <section className="card form" aria-labelledby="s-essentials">
+          <h2 id="s-essentials" className="card-title">
+            L&apos;essentiel
+          </h2>
+          <Field label="Titre">
+            <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} required />
+          </Field>
+          <div className="form-row">
+            <Field label="Année" hint="Entre 2006 et 2046">
+              <input
+                className="input"
+                type="number"
+                min={2006}
+                max={2046}
+                value={year}
+                onChange={(e) => setYear(Number(e.target.value))}
+                required
+              />
+            </Field>
+            <Field label="Classification">
+              <select
+                className="select"
+                value={classification}
+                onChange={(e) => setClassification(e.target.value as ExhibitClassification)}
+              >
+                <option value="speculative">Futur spéculatif</option>
+                <option value="historical">Historique (documenté)</option>
+              </select>
+            </Field>
+          </div>
+          <Field label="Catégorie">
+            <select className="select" value={category} onChange={(e) => setCategory(e.target.value)}>
+              {CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {categoryLabel(c)}
+                </option>
+              ))}
             </select>
-          </label>
-        </div>
-        <label>
-          Category
-          <select value={category} onChange={(e) => setCategory(e.target.value)} style={field}>
-            {CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Description
-          <textarea value={description} onChange={(e) => setDescription(e.target.value)} required rows={4} style={field} />
-        </label>
-        <label>
-          Problem addressed
-          <input value={problem} onChange={(e) => setProblem(e.target.value)} style={field} />
-        </label>
-        <label>
-          Innovation
-          <input value={innovation} onChange={(e) => setInnovation(e.target.value)} style={field} />
-        </label>
-        <label>
-          Impact
-          <input value={impact} onChange={(e) => setImpact(e.target.value)} style={field} />
-        </label>
-        <label>
-          Photograph
-          <input
-            type="file"
+          </Field>
+          <Field label="Description">
+            <textarea
+              className="textarea"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              required
+              rows={4}
+            />
+          </Field>
+        </section>
+
+        {/* 2. Le cartel détaillé (facultatif) */}
+        <section className="card form" aria-labelledby="s-details">
+          <div>
+            <h2 id="s-details" className="card-title">
+              Le cartel
+            </h2>
+            <p className="muted small">Facultatif — des valeurs par défaut sont utilisées si vous laissez vide.</p>
+          </div>
+          <Field label="Problème traité">
+            <input className="input" value={problem} onChange={(e) => setProblem(e.target.value)} />
+          </Field>
+          <Field label="Innovation">
+            <input className="input" value={innovation} onChange={(e) => setInnovation(e.target.value)} />
+          </Field>
+          <Field label="Impact">
+            <input className="input" value={impact} onChange={(e) => setImpact(e.target.value)} />
+          </Field>
+        </section>
+
+        {/* 3. La photographie */}
+        <section className="card form" aria-labelledby="s-photo">
+          <h2 id="s-photo" className="card-title">
+            La photographie
+          </h2>
+          {preview ? (
+            <div className="frame">
+              <img
+                src={preview}
+                alt={imageAlt || "Aperçu de l'œuvre sélectionnée"}
+                style={{ maxHeight: 300 }}
+              />
+            </div>
+          ) : null}
+          <FileDrop
+            label={preview ? 'Remplacer la photo' : 'Choisir une photo'}
+            hint="JPG, PNG ou WebP — compressée automatiquement"
             accept="image/*"
             required={!imageDataUrl}
-            onChange={(e) => void onFile(e.target.files?.[0] ?? null)}
-            style={{ ...field, padding: '0.4rem' }}
+            onFile={(f) => void onFile(f)}
           />
-        </label>
-        <label>
-          Image alternative text
-          <input value={imageAlt} onChange={(e) => setImageAlt(e.target.value)} required style={field} />
-        </label>
-        {preview ? (
-          <img
-            src={preview}
-            alt={imageAlt || 'Selected exhibit preview'}
-            style={{ width: '100%', maxHeight: 280, objectFit: 'cover', borderRadius: '0.35rem' }}
-          />
-        ) : null}
-        <label style={{ display: 'flex', gap: '0.6rem', alignItems: 'center' }}>
-          <input
-            type="checkbox"
-            checked={shareToSession}
-            onChange={(e) => setShareToSession(e.target.checked)}
-            disabled={!sessionManager.getCurrent()}
-          />
-          Also share into the active collaborative session
-          {!sessionManager.getCurrent() ? ' (join a session first)' : ''}
-        </label>
-        <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.85rem' }}>
-          Posting as <strong>{authorName || '…'}</strong>
-        </p>
-        <button className="btn btn-primary" type="submit" disabled={busy}>
-          {busy ? 'Publishing…' : 'Publish exhibit'}
-        </button>
-      </form>
-    </section>
-  )
-}
+          <Field label="Texte alternatif" hint="Décrivez l'image pour les lecteurs d'écran.">
+            <input className="input" value={imageAlt} onChange={(e) => setImageAlt(e.target.value)} required />
+          </Field>
+        </section>
 
-const field: CSSProperties = {
-  display: 'block',
-  width: '100%',
-  marginTop: '0.25rem',
-  padding: '0.55rem 0.65rem',
-  borderRadius: '0.35rem',
-  border: '1px solid color-mix(in oklab, var(--ink) 18%, transparent)',
-  background: 'var(--bg)',
-  color: 'var(--ink)',
-  font: 'inherit',
+        {/* 4. Publication */}
+        <section className="card form">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={shareToSession}
+              onChange={(e) => setShareToSession(e.target.checked)}
+              disabled={!inSession}
+            />
+            <span>
+              Partager aussi dans la session collaborative active
+              {!inSession ? (
+                <span className="muted">
+                  {' '}
+                  (<Link to="/session">rejoignez d&apos;abord une session</Link>)
+                </span>
+              ) : null}
+            </span>
+          </label>
+          <div className="cluster" style={{ justifyContent: 'space-between' }}>
+            <span className="meta">
+              <IconCamera width={16} height={16} /> Publié par <strong>{authorName || '…'}</strong>
+              <Link to="/login" className="small">
+                changer
+              </Link>
+            </span>
+            <button className="btn btn-primary" type="submit" disabled={busy}>
+              {busy ? 'Publication…' : "Publier l'œuvre"}
+            </button>
+          </div>
+        </section>
+      </form>
+    </div>
+  )
 }

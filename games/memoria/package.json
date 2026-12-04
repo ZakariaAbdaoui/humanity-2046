@@ -1,0 +1,18 @@
+{
+  "name": "memoria",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "MEMORIA — le musée de la mémoire de l'Humanité (Nuit de l'Info 2026). Expérience 3D interactive.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "three": "0.147.0"
+  },
+  "devDependencies": {
+    "vite": "^5.4.0"
+  }
+}

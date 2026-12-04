@@ -1,4 +1,7 @@
-/** Les quatre époques du musée (2006 → 2046). */
+/**
+ * Les quatre époques du musée — mêmes intitulés et bornes que le jeu MEMORIA
+ * (games/memoria/src/data.js), pour que le site et la visite 3D se répondent.
+ */
 export type Era = {
   id: 1 | 2 | 3 | 4
   roman: 'I' | 'II' | 'III' | 'IV'

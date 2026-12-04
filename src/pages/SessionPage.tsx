@@ -1,7 +1,19 @@
-import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { MemoryBoard } from '../components/MemoryBoard'
 import { P2PDebugPanel } from '../components/P2PDebugPanel'
 import { SessionStatusBar } from '../components/SessionStatusBar'
+import { Alert, EmptyState, Field, FileDrop, PageHeader } from '../components/ui'
+import {
+  IconCheck,
+  IconCopy,
+  IconGamepad,
+  IconLogout,
+  IconPlus,
+  IconRefresh,
+  IconSend,
+  IconUsers,
+} from '../components/ui/Icons'
 import { loadOrCreateIdentity } from '../core/persistence/identity'
 import { syncEngine } from '../core/sync/SyncEngine'
 import {
@@ -13,13 +25,28 @@ import {
 import { buildMemoryPairs } from '../features/games/memory-cards/pairs'
 import { sessionManager } from '../features/sessions/SessionManager'
 import type { ConnectionStatus } from '../types/session'
-import { compressImageFile } from '../utils/image'
 import { uuid } from '../utils/id'
+import { compressImageFile } from '../utils/image'
+
+/* ──────────────────────────────────────────────────────────────
+ * Page « Collaborer ».
+ * La logique (SessionManager, Yjs, moteur de jeu) est inchangée ;
+ * seule la présentation est réorganisée en blocs lisibles :
+ *   statut → salle → (chat | exposition partagée) → jeu → debug.
+ * ────────────────────────────────────────────────────────────── */
+
+type Contribution = {
+  id: string
+  title: string
+  shortDescription?: string
+  image?: string
+  imageAlt?: string
+}
 
 export function SessionPage() {
   const [params] = useSearchParams()
   const [displayName, setDisplayName] = useState('')
-  const [roomName, setRoomName] = useState('Lost Memories of 2046')
+  const [roomName, setRoomName] = useState('Souvenirs perdus de 2046')
   const [joinId, setJoinId] = useState(params.get('room') ?? '')
   const [secret, setSecret] = useState(params.get('secret') ?? '')
   const [handle, setHandle] = useState(sessionManager.getCurrent())
@@ -40,6 +67,7 @@ export function SessionPage() {
   const [userId, setUserId] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const chatLogRef = useRef<HTMLUListElement>(null)
 
   useEffect(() => {
     void loadOrCreateIdentity().then((id) => {
@@ -59,6 +87,7 @@ export function SessionPage() {
     })
   }, [handle])
 
+  // Lien d'invitation (?room=…&secret=…) : rejoindre automatiquement.
   useEffect(() => {
     const room = params.get('room')
     if (!room || !userId) return
@@ -70,11 +99,7 @@ export function SessionPage() {
     void (async () => {
       setBusy(true)
       try {
-        const h = await sessionManager.joinSession(
-          room,
-          params.get('secret') || undefined,
-          displayName || undefined,
-        )
+        const h = await sessionManager.joinSession(room, params.get('secret') || undefined, displayName || undefined)
         if (!cancelled) setHandle(h)
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err))
@@ -147,13 +172,13 @@ export function SessionPage() {
     e.preventDefault()
     if (!contribTitle.trim() || !userId) return
     if (!contribImage) {
-      setError('Add a photograph for the shared invention')
+      setError("Ajoutez une photographie pour l'invention partagée")
       return
     }
     sessionManager.addExhibitContribution({
       title: contribTitle.trim(),
       year: 2046,
-      description: contribDesc.trim() || 'A recovered memory from the collaborative visit.',
+      description: contribDesc.trim() || 'Un souvenir retrouvé pendant la visite collaborative.',
       authorId: userId,
       authorName: displayName,
       image: contribImage,
@@ -212,306 +237,293 @@ export function SessionPage() {
   const invite = handle?.inviteUrl
   const sortedChat = useMemo(() => [...chat].sort((a, b) => a.ts - b.ts), [chat])
 
+  // Fait défiler la messagerie vers le dernier message.
+  useEffect(() => {
+    const el = chatLogRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [sortedChat.length])
+
   return (
-    <section className="fade-up" style={{ display: 'grid', gap: '1.25rem' }}>
-      <header>
-        <h1 className="display" style={{ margin: 0, fontSize: 'clamp(2rem, 5vw, 3rem)' }}>
-          Collaborative session
-        </h1>
-        <p style={{ color: 'var(--muted)' }}>
-          Session IDs stay stable. PeerJS IDs may change. Application data moves over WebRTC data
-          channels — discovery only shares who is reachable.
-        </p>
-      </header>
+    <>
+      <PageHeader
+        kicker="Visite à plusieurs"
+        title="Session collaborative"
+        lead="L'identifiant de session reste stable, les identifiants PeerJS peuvent changer. Les données voyagent par canaux WebRTC ; le service de découverte indique seulement qui est joignable."
+      />
 
-      <SessionStatusBar status={conn} sessionId={handle?.sessionId} />
-      <P2PDebugPanel sessionId={handle?.sessionId ?? (joinId || params.get('room'))} />
+      <div className="stack">
+        <SessionStatusBar status={conn} sessionId={handle?.sessionId} />
 
-      {error ? (
-        <p role="alert" style={{ color: 'var(--danger)' }}>
-          {error}
-        </p>
-      ) : null}
+        {error ? <Alert>{error}</Alert> : null}
 
-      {!handle ? (
-        <div style={{ display: 'grid', gap: '1rem', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))' }}>
-          <form className="panel" onSubmit={onCreate} style={{ display: 'grid', gap: '0.75rem' }}>
-            <h2 style={{ margin: 0 }}>Create session</h2>
-            <label>
-              Display name
-              <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} required style={field} />
-            </label>
-            <label>
-              Room name
-              <input value={roomName} onChange={(e) => setRoomName(e.target.value)} required style={field} />
-            </label>
-            <label>
-              Optional access secret
-              <input value={secret} onChange={(e) => setSecret(e.target.value)} style={field} />
-            </label>
-            <button className="btn btn-primary" type="submit" disabled={busy}>
-              Create & announce
-            </button>
-          </form>
-
-          <form className="panel" onSubmit={onJoin} style={{ display: 'grid', gap: '0.75rem' }}>
-            <h2 style={{ margin: 0 }}>Join session</h2>
-            <label>
-              Display name
-              <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} required style={field} />
-            </label>
-            <label>
-              Session ID
-              <input value={joinId} onChange={(e) => setJoinId(e.target.value)} required style={field} />
-            </label>
-            <label>
-              Access secret (if any)
-              <input value={secret} onChange={(e) => setSecret(e.target.value)} style={field} />
-            </label>
-            <button className="btn btn-secondary" type="submit" disabled={busy}>
-              Join & sync
-            </button>
-          </form>
-        </div>
-      ) : (
-        <>
-          <div className="panel" style={{ display: 'grid', gap: '0.5rem' }}>
-            <div>
-              <strong>{handle.roomName}</strong>
-            </div>
-            <div style={{ wordBreak: 'break-all' }}>
-              Session ID: <code>{handle.sessionId}</code>
-            </div>
-            {invite ? (
-              <div style={{ wordBreak: 'break-all' }}>
-                Invite: <a href={invite}>{invite}</a>
+        {!handle ? (
+          /* ── Avant la session : créer ou rejoindre ── */
+          <div className="grid-2 fade-up">
+            <form className="card form" onSubmit={onCreate}>
+              <div>
+                <h2 className="card-title">Créer une salle</h2>
+                <p className="muted small">Annoncez une nouvelle visite et invitez vos proches.</p>
               </div>
-            ) : null}
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn-ghost" onClick={() => void sessionManager.refreshMesh()}>
-                Refresh peers
-              </button>
-              <button type="button" className="btn btn-secondary" onClick={() => void onLeave()}>
-                Leave session
-              </button>
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gap: '1rem', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
-            <section className="panel" aria-labelledby="chat-heading">
-              <h2 id="chat-heading" style={{ marginTop: 0 }}>
-                P2P chat
-              </h2>
-              <ul
-                aria-live="polite"
-                style={{
-                  listStyle: 'none',
-                  margin: 0,
-                  padding: 0,
-                  maxHeight: 240,
-                  overflow: 'auto',
-                  display: 'grid',
-                  gap: '0.5rem',
-                }}
-              >
-                {sortedChat.map((m) => (
-                  <li key={m.id}>
-                    <strong>{m.senderName}</strong>{' '}
-                    <span style={{ color: 'var(--muted)', fontSize: '0.8rem' }}>
-                      {new Date(m.ts).toLocaleTimeString()}
-                    </span>
-                    <div>{m.text}</div>
-                  </li>
-                ))}
-              </ul>
-              <form onSubmit={sendChat} style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                <label htmlFor="chat-input" style={visuallyHidden}>
-                  Message
-                </label>
+              <Field label="Nom affiché">
                 <input
-                  id="chat-input"
-                  value={chatText}
-                  onChange={(e) => setChatText(e.target.value)}
-                  style={{ ...field, flex: 1 }}
-                  maxLength={500}
+                  className="input"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  required
                 />
-                <button className="btn btn-primary" type="submit">
-                  Send
-                </button>
-              </form>
-            </section>
-
-            <section className="panel" aria-labelledby="contrib-heading">
-              <h2 id="contrib-heading" style={{ marginTop: 0 }}>
-                Shared future invention
-              </h2>
-              <p style={{ color: 'var(--muted)', marginTop: 0 }}>
-                Or <Link to="/museum/post">post a full catalogue exhibit with photo</Link>.
-              </p>
-              <form onSubmit={addContribution} style={{ display: 'grid', gap: '0.5rem' }}>
-                <label>
-                  Title
-                  <input value={contribTitle} onChange={(e) => setContribTitle(e.target.value)} style={field} required />
-                </label>
-                <label>
-                  Description
-                  <textarea value={contribDesc} onChange={(e) => setContribDesc(e.target.value)} style={field} rows={3} />
-                </label>
-                <label>
-                  Photograph
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => void onContribPhoto(e.target.files?.[0] ?? null)}
-                    style={{ ...field, padding: '0.35rem' }}
-                  />
-                </label>
-                {contribImage ? (
-                  <img
-                    src={contribImage}
-                    alt={contribImageAlt || 'Contribution preview'}
-                    style={{ width: '100%', maxHeight: 160, objectFit: 'cover', borderRadius: '0.35rem' }}
-                  />
-                ) : null}
-                <button className="btn btn-primary" type="submit">
-                  Add to shared exhibition
-                </button>
-              </form>
-              <ul style={{ marginTop: '0.75rem', listStyle: 'none', padding: 0, display: 'grid', gap: '0.75rem' }}>
-                {contribs.map((c) => {
-                  const item = c as {
-                    id: string
-                    title: string
-                    shortDescription?: string
-                    image?: string
-                    imageAlt?: string
-                  }
-                  return (
-                    <li key={item.id} style={{ display: 'grid', gridTemplateColumns: '72px 1fr', gap: '0.65rem' }}>
-                      {item.image ? (
-                        <img
-                          src={item.image}
-                          alt={item.imageAlt || item.title}
-                          width={72}
-                          height={72}
-                          style={{ width: 72, height: 72, objectFit: 'cover', borderRadius: '0.25rem' }}
-                        />
-                      ) : (
-                        <div />
-                      )}
-                      <div>
-                        <strong>{item.title}</strong>
-                        <div style={{ color: 'var(--muted)' }}>{item.shortDescription}</div>
-                      </div>
-                    </li>
-                  )
-                })}
-              </ul>
-            </section>
-          </div>
-
-          <section className="panel" aria-labelledby="game-heading">
-            <h2 id="game-heading" style={{ marginTop: 0 }}>
-              Photo memory cards
-            </h2>
-            <p style={{ color: 'var(--muted)' }}>
-              Flip cards and choose two matching photographs. The board uses the same seed for every
-              peer. Completing it unlocks a Lost Memory of 2046.
-            </p>
-            {!game ? (
-              <button type="button" className="btn btn-primary" onClick={startGame}>
-                Start photo memory game
+              </Field>
+              <Field label="Nom de la salle">
+                <input className="input" value={roomName} onChange={(e) => setRoomName(e.target.value)} required />
+              </Field>
+              <Field label="Secret d'accès" hint="Facultatif — partagé avec le lien d'invitation.">
+                <input className="input" value={secret} onChange={(e) => setSecret(e.target.value)} />
+              </Field>
+              <button className="btn btn-primary btn-block" type="submit" disabled={busy}>
+                <IconPlus /> Créer et annoncer
               </button>
-            ) : (
-              <>
-                <p>
-                  Pairs {game.matchedPairs}/{game.totalPairs}
-                  {game.completed ? ' · Memory unlocked!' : ''}
-                </p>
-                <div
-                  role="grid"
-                  aria-label="Photo memory card board"
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))',
-                    gap: '0.5rem',
-                  }}
-                >
-                  {game.cards.map((card, index) => {
-                    const revealed = card.faceUp || card.matched
-                    return (
-                      <button
-                        key={card.id}
-                        type="button"
-                        role="gridcell"
-                        className="btn btn-ghost"
-                        disabled={revealed || game.completed}
-                        onClick={() => flipCard(card.id)}
-                        aria-label={
-                          revealed
-                            ? `Card ${index + 1}: photo of ${card.label}`
-                            : `Card ${index + 1}, face down photo`
-                        }
-                        style={{
-                          minHeight: 120,
-                          padding: 0,
-                          overflow: 'hidden',
-                          opacity: card.matched ? 0.72 : 1,
-                        }}
-                      >
-                        {revealed ? (
-                          <img
-                            src={card.imageSrc}
-                            alt={card.label}
-                            draggable={false}
-                            style={{ width: '100%', height: 120, objectFit: 'cover', display: 'block' }}
-                          />
-                        ) : (
-                          <span
-                            style={{
-                              display: 'grid',
-                              placeItems: 'center',
-                              height: 120,
-                              color: 'var(--muted)',
-                              fontWeight: 600,
-                            }}
-                          >
-                            ?
-                          </span>
-                        )}
-                      </button>
-                    )
-                  })}
+            </form>
+
+            <form className="card form" onSubmit={onJoin}>
+              <div>
+                <h2 className="card-title">Rejoindre une salle</h2>
+                <p className="muted small">Collez l&apos;identifiant reçu, ou ouvrez directement le lien d&apos;invitation.</p>
+              </div>
+              <Field label="Nom affiché">
+                <input
+                  className="input"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="Identifiant de session">
+                <input className="input" value={joinId} onChange={(e) => setJoinId(e.target.value)} required />
+              </Field>
+              <Field label="Secret d'accès (si besoin)">
+                <input className="input" value={secret} onChange={(e) => setSecret(e.target.value)} />
+              </Field>
+              <button className="btn btn-secondary btn-block" type="submit" disabled={busy}>
+                <IconUsers /> Rejoindre et synchroniser
+              </button>
+            </form>
+          </div>
+        ) : (
+          <>
+            {/* ── La salle ── */}
+            <section className="card room-card fade-up" aria-label="Salle active">
+              <div className="stack-sm" style={{ minWidth: 0 }}>
+                <p className="kicker">Salle active</p>
+                <h2>{handle.roomName}</h2>
+                <div className="copy-field">
+                  <span title={handle.sessionId}>ID · {handle.sessionId}</span>
+                  <CopyButton value={handle.sessionId} label="Copier l'identifiant" />
                 </div>
-              </>
-            )}
-          </section>
-        </>
-      )}
-    </section>
+                {invite ? (
+                  <div className="copy-field">
+                    <a href={invite} title={invite}>
+                      {invite}
+                    </a>
+                    <CopyButton value={invite} label="Copier le lien d'invitation" />
+                  </div>
+                ) : null}
+              </div>
+              <div className="cluster">
+                <button type="button" className="btn btn-ghost" onClick={() => void sessionManager.refreshMesh()}>
+                  <IconRefresh /> Actualiser les pairs
+                </button>
+                <button type="button" className="btn btn-danger" onClick={() => void onLeave()}>
+                  <IconLogout /> Quitter
+                </button>
+              </div>
+            </section>
+
+            <div className="grid-2">
+              {/* ── Messagerie P2P ── */}
+              <section className="card" aria-labelledby="chat-heading">
+                <div className="card-head">
+                  <h2 id="chat-heading" className="card-title">
+                    Messagerie P2P
+                  </h2>
+                  <span className="badge badge-neutral">{sortedChat.length} messages</span>
+                </div>
+                <ul ref={chatLogRef} className="chat-log" aria-live="polite">
+                  {sortedChat.length === 0 ? (
+                    <li className="muted small" style={{ textAlign: 'center', alignSelf: 'center' }}>
+                      Aucun message pour l&apos;instant. Dites bonjour !
+                    </li>
+                  ) : (
+                    sortedChat.map((m) => (
+                      <li key={m.id} className={`chat-msg ${m.senderId === userId ? 'mine' : ''}`}>
+                        <div className="chat-msg-head">
+                          <strong>{m.senderName}</strong>
+                          <time dateTime={new Date(m.ts).toISOString()}>
+                            {new Date(m.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </time>
+                        </div>
+                        <p>{m.text}</p>
+                      </li>
+                    ))
+                  )}
+                </ul>
+                <form onSubmit={sendChat} className="chat-form">
+                  <label htmlFor="chat-input" className="sr-only">
+                    Message
+                  </label>
+                  <input
+                    id="chat-input"
+                    className="input"
+                    value={chatText}
+                    onChange={(e) => setChatText(e.target.value)}
+                    maxLength={500}
+                    placeholder="Écrire un message…"
+                    autoComplete="off"
+                  />
+                  <button className="btn btn-primary" type="submit" aria-label="Envoyer">
+                    <IconSend />
+                  </button>
+                </form>
+              </section>
+
+              {/* ── Exposition partagée ── */}
+              <section className="card" aria-labelledby="contrib-heading">
+                <div className="card-head">
+                  <h2 id="contrib-heading" className="card-title">
+                    Invention du futur
+                  </h2>
+                  <Link to="/museum/post" className="small">
+                    Œuvre complète →
+                  </Link>
+                </div>
+                <form onSubmit={addContribution} className="form">
+                  <Field label="Titre">
+                    <input
+                      className="input"
+                      value={contribTitle}
+                      onChange={(e) => setContribTitle(e.target.value)}
+                      required
+                    />
+                  </Field>
+                  <Field label="Description">
+                    <textarea
+                      className="textarea"
+                      value={contribDesc}
+                      onChange={(e) => setContribDesc(e.target.value)}
+                      rows={3}
+                    />
+                  </Field>
+                  {contribImage ? (
+                    <img src={contribImage} alt={contribImageAlt || 'Aperçu de la contribution'} className="preview-img" />
+                  ) : null}
+                  <FileDrop
+                    label={contribImage ? 'Remplacer la photo' : 'Ajouter une photo'}
+                    accept="image/*"
+                    onFile={(f) => void onContribPhoto(f)}
+                  />
+                  <button className="btn btn-primary btn-block" type="submit">
+                    Ajouter à l&apos;exposition partagée
+                  </button>
+                </form>
+                {contribs.length > 0 ? (
+                  <ul className="contrib-list">
+                    {contribs.map((c) => {
+                      const item = c as Contribution
+                      return (
+                        <li key={item.id} className="contrib-item">
+                          {item.image ? (
+                            <img src={item.image} alt={item.imageAlt || item.title} width={64} height={64} />
+                          ) : (
+                            <div className="contrib-thumb" />
+                          )}
+                          <div>
+                            <strong>{item.title}</strong>
+                            <span>{item.shortDescription}</span>
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                ) : null}
+              </section>
+            </div>
+
+            {/* ── Jeu de mémoire coopératif ── */}
+            <section className="card" aria-labelledby="game-heading">
+              <div className="card-head">
+                <div className="stack-sm">
+                  <h2 id="game-heading" className="card-title">
+                    Mémoire des photographies
+                  </h2>
+                  <p className="muted small" style={{ maxWidth: '40rem' }}>
+                    Retournez deux cartes pour trouver les paires. Le plateau utilise la même graine pour tous les
+                    pairs. Le terminer débloque un souvenir perdu de 2046.
+                  </p>
+                </div>
+              </div>
+
+              {!game ? (
+                <EmptyState
+                  icon={<IconGamepad />}
+                  title="Une partie à plusieurs"
+                  action={
+                    <button type="button" className="btn btn-primary" onClick={startGame}>
+                      Lancer la partie
+                    </button>
+                  }
+                >
+                  Tous les visiteurs de la salle jouent sur le même plateau.
+                </EmptyState>
+              ) : (
+                <div className="stack">
+                  <div className="stack-sm">
+                    <div className="cluster" style={{ justifyContent: 'space-between' }}>
+                      <strong>
+                        Paires {game.matchedPairs}/{game.totalPairs}
+                      </strong>
+                      {game.completed ? (
+                        <span className="badge badge-historical">Souvenir débloqué !</span>
+                      ) : null}
+                    </div>
+                    <div
+                      className="progress"
+                      role="progressbar"
+                      aria-label="Progression de la partie"
+                      aria-valuemin={0}
+                      aria-valuemax={game.totalPairs}
+                      aria-valuenow={game.matchedPairs}
+                    >
+                      <span style={{ width: `${(game.matchedPairs / game.totalPairs) * 100}%` }} />
+                    </div>
+                  </div>
+
+                  <MemoryBoard game={game} onFlip={flipCard} />
+                </div>
+              )}
+            </section>
+          </>
+        )}
+
+        <P2PDebugPanel sessionId={handle?.sessionId ?? (joinId || params.get('room'))} />
+      </div>
+    </>
   )
 }
 
-const field: CSSProperties = {
-  display: 'block',
-  width: '100%',
-  marginTop: '0.25rem',
-  padding: '0.55rem 0.65rem',
-  borderRadius: '0.35rem',
-  border: '1px solid color-mix(in oklab, var(--ink) 18%, transparent)',
-  background: 'var(--bg)',
-  color: 'var(--ink)',
-  font: 'inherit',
-}
-
-const visuallyHidden: CSSProperties = {
-  position: 'absolute',
-  width: 1,
-  height: 1,
-  padding: 0,
-  margin: -1,
-  overflow: 'hidden',
-  clip: 'rect(0, 0, 0, 0)',
-  whiteSpace: 'nowrap',
-  border: 0,
+/** Bouton « copier » avec retour visuel temporaire. */
+function CopyButton({ value, label }: { value: string; label: string }) {
+  const [done, setDone] = useState(false)
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value)
+      setDone(true)
+      setTimeout(() => setDone(false), 1600)
+    } catch {
+      /* presse-papiers refusé : l'utilisateur peut sélectionner le texte */
+    }
+  }
+  return (
+    <button type="button" className="btn btn-ghost btn-sm" onClick={() => void copy()} aria-label={label}>
+      {done ? <IconCheck /> : <IconCopy />}
+      <span aria-live="polite">{done ? 'Copié' : 'Copier'}</span>
+    </button>
+  )
 }

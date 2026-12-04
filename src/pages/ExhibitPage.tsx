@@ -1,7 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { CATALOGUE, type Exhibit } from '../data/catalogue'
+import { Alert, ClassificationBadge, EmptyState, ExhibitCard, Img } from '../components/ui'
+import { IconArrowLeft, IconBook, IconImage, IconSearch, IconSpark, IconTarget, IconGlobe } from '../components/ui/Icons'
 import { userCatalogue } from '../core/persistence/UserCatalogue'
+import { CATALOGUE, type Exhibit } from '../data/catalogue'
+import { categoryLabel, eraForYear } from '../data/eras'
 
 export function ExhibitPage() {
   const { id } = useParams()
@@ -24,79 +27,149 @@ export function ExhibitPage() {
 
   if (loading) {
     return (
-      <section>
-        <p>Loading exhibit…</p>
-      </section>
+      <p className="muted" role="status">
+        Chargement de l&apos;œuvre…
+      </p>
     )
   }
 
   if (!exhibit) {
     return (
-      <section>
-        <h1>Exhibit not found</h1>
-        <Link to="/museum">Back to catalogue</Link>
-      </section>
+      <EmptyState
+        icon={<IconSearch />}
+        title="Œuvre introuvable"
+        action={
+          <Link className="btn btn-primary" to="/museum">
+            Retour au catalogue
+          </Link>
+        }
+      >
+        Elle a peut-être été supprimée de cet appareil.
+      </EmptyState>
     )
   }
 
+  const era = eraForYear(exhibit.year)
+  // Suggestions : autres œuvres de la même catégorie, sinon les plus proches dans le temps.
+  const related = CATALOGUE.filter((e) => e.id !== exhibit.id)
+    .sort(
+      (a, b) =>
+        Number(b.category === exhibit.category) - Number(a.category === exhibit.category) ||
+        Math.abs(a.year - exhibit.year) - Math.abs(b.year - exhibit.year),
+    )
+    .slice(0, 3)
+
+  const facts: Array<{ icon: ReactNode; label: string; value: ReactNode }> = [
+    { icon: <IconTarget />, label: 'Problème traité', value: exhibit.problemAddressed },
+    { icon: <IconSpark />, label: 'Innovation', value: exhibit.innovation },
+    { icon: <IconGlobe />, label: 'Impact', value: exhibit.impact },
+    {
+      icon: <IconBook />,
+      label: 'Sources',
+      value: (
+        <ul>
+          {exhibit.sources.map((s) => (
+            <li key={s.label}>
+              {s.url ? (
+                <a href={s.url} target="_blank" rel="noopener noreferrer">
+                  {s.label}
+                </a>
+              ) : (
+                s.label
+              )}
+            </li>
+          ))}
+        </ul>
+      ),
+    },
+    {
+      icon: <IconImage />,
+      label: 'Image',
+      value: exhibit.imageSourceUrl ? (
+        <a href={exhibit.imageSourceUrl} target="_blank" rel="noopener noreferrer">
+          {exhibit.imageAttribution}
+        </a>
+      ) : (
+        exhibit.imageAttribution
+      ),
+    },
+  ]
+
   return (
-    <article className="fade-up" style={{ display: 'grid', gap: '1rem', maxWidth: '48rem' }}>
-      <p style={{ margin: 0 }}>
-        <Link to="/museum">← Catalogue</Link>
-      </p>
-      <img
-        src={exhibit.image}
-        alt={exhibit.imageAlt}
-        width={800}
-        height={420}
-        style={{ width: '100%', maxHeight: 320, objectFit: 'cover', borderRadius: '0.35rem' }}
-      />
-      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-        <span className={`badge badge-${exhibit.classification}`}>
-          {exhibit.classification === 'historical' ? 'Historical achievement' : 'Speculative future'}
-        </span>
-        <span style={{ color: 'var(--muted)' }}>
-          {exhibit.year} · {exhibit.category}
-        </span>
-      </div>
-      <h1 className="display" style={{ margin: 0, fontSize: 'clamp(1.8rem, 4vw, 2.6rem)' }}>
-        {exhibit.title}
-      </h1>
-      {exhibit.classification === 'speculative' ? (
-        <p role="note" className="panel" style={{ borderColor: 'var(--speculative)' }}>
-          This exhibit is an imagined future scenario for education and discussion. It is not a
-          documented historical fact.
-        </p>
-      ) : null}
-      <p>{exhibit.detailedDescription}</p>
-      <dl style={{ display: 'grid', gap: '0.75rem' }}>
-        <div>
-          <dt style={{ color: 'var(--muted)' }}>Problem addressed</dt>
-          <dd style={{ margin: 0 }}>{exhibit.problemAddressed}</dd>
-        </div>
-        <div>
-          <dt style={{ color: 'var(--muted)' }}>Innovation</dt>
-          <dd style={{ margin: 0 }}>{exhibit.innovation}</dd>
-        </div>
-        <div>
-          <dt style={{ color: 'var(--muted)' }}>Impact</dt>
-          <dd style={{ margin: 0 }}>{exhibit.impact}</dd>
-        </div>
-        <div>
-          <dt style={{ color: 'var(--muted)' }}>Sources</dt>
-          <dd style={{ margin: 0 }}>
-            <ul>
-              {exhibit.sources.map((s) => (
-                <li key={s.label}>{s.url ? <a href={s.url}>{s.label}</a> : s.label}</li>
+    <div className="stack-lg">
+      <article className="stack">
+        <Link to="/museum" className="back-link">
+          <IconArrowLeft width={16} height={16} /> Catalogue
+        </Link>
+
+        <div className="exhibit-layout fade-up">
+          <figure className="exhibit-media" style={{ margin: 0 }}>
+            <div className="frame">
+              <Img
+                src={exhibit.image}
+                fallback={exhibit.imageFallback}
+                alt={exhibit.imageAlt}
+                width={800}
+                height={600}
+              />
+            </div>
+            <figcaption>{exhibit.imageAlt}</figcaption>
+          </figure>
+
+          <div className="exhibit-content">
+            <div className="meta">
+              <ClassificationBadge value={exhibit.classification} long />
+              <span className="card-year">{exhibit.year}</span>
+              <span className="meta-dot">{categoryLabel(exhibit.category)}</span>
+              {era ? <span className="meta-dot">Époque {era.roman}</span> : null}
+            </div>
+            <h1>{exhibit.title}</h1>
+
+            {exhibit.classification === 'speculative' ? (
+              <div role="note">
+                <Alert tone="info">
+                  Cette œuvre est un scénario d&apos;avenir imaginé, à des fins pédagogiques et de discussion. Ce
+                  n&apos;est pas un fait historique documenté.
+                </Alert>
+              </div>
+            ) : null}
+
+            <p className="lead" style={{ color: 'var(--ink-soft)' }}>
+              {exhibit.detailedDescription}
+            </p>
+
+            <dl className="facts">
+              {facts.map((f) => (
+                <div key={f.label} className="fact">
+                  <span className="fact-icon" aria-hidden="true">
+                    {f.icon}
+                  </span>
+                  <div>
+                    <dt>{f.label}</dt>
+                    <dd>{f.value}</dd>
+                  </div>
+                </div>
               ))}
-            </ul>
-          </dd>
+            </dl>
+          </div>
         </div>
-        <div>
-          <dt style={{ color: 'var(--muted)' }}>Image</dt>
-          <dd style={{ margin: 0 }}>{exhibit.imageAttribution}</dd>
+      </article>
+
+      <section aria-labelledby="related-title">
+        <div className="card-head">
+          <h2 id="related-title">Dans la même salle</h2>
+          <Link to="/museum" className="btn btn-ghost btn-sm">
+            Tout le catalogue
+          </Link>
         </div>
-      </dl>
-    </article>
+        <ul className="grid-cards">
+          {related.map((e) => (
+            <li key={e.id}>
+              <ExhibitCard exhibit={e} headingLevel={3} />
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
   )
 }

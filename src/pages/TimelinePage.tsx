@@ -1,72 +1,107 @@
-import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useMemo } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { ClassificationBadge, Img, PageHeader } from '../components/ui'
 import { CATALOGUE } from '../data/catalogue'
+import { ERAS } from '../data/eras'
 
 const DECADES = [2000, 2010, 2020, 2030, 2040] as const
 
+/**
+ * Le filtre est désormais stocké dans l'URL (?decade=2020 ou ?era=3) :
+ * les portes des époques de l'accueil peuvent y renvoyer directement,
+ * et un filtre se partage par simple lien.
+ */
 export function TimelinePage() {
-  const [decade, setDecade] = useState<number | 'all'>('all')
+  const [params, setParams] = useSearchParams()
+  const decadeParam = Number(params.get('decade'))
+  const decade = DECADES.includes(decadeParam as (typeof DECADES)[number]) ? decadeParam : null
+  const era = ERAS.find((e) => String(e.id) === params.get('era')) ?? null
 
   const items = useMemo(() => {
     return CATALOGUE.filter((e) => {
-      if (decade === 'all') return true
-      return e.year >= decade && e.year < decade + 10
+      if (era) return e.year >= era.from && e.year <= era.to
+      if (decade !== null) return e.year >= decade && e.year < decade + 10
+      return true
     }).sort((a, b) => a.year - b.year)
-  }, [decade])
+  }, [decade, era])
+
+  const isAll = !era && decade === null
 
   return (
-    <section className="fade-up" style={{ display: 'grid', gap: '1.25rem' }}>
-      <header>
-        <h1 className="display" style={{ margin: 0, fontSize: 'clamp(2rem, 5vw, 3rem)' }}>
-          Timeline 2006–2046
-        </h1>
-        <p style={{ color: 'var(--muted)' }}>Navigate by decade. Speculative futures stay visually distinct.</p>
-      </header>
+    <>
+      <PageHeader
+        kicker="2006 — 2046"
+        title="La chronologie"
+        lead={
+          era ? (
+            <>
+              Époque {era.roman} · <em>{era.title}</em> — {era.summary}
+            </>
+          ) : (
+            'Parcourez quarante ans de réalisations, par époque ou par décennie. Les futurs spéculatifs restent visuellement distincts.'
+          )
+        }
+      />
 
-      <div role="group" aria-label="Decade filter" style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-        <button
-          type="button"
-          className="btn btn-ghost"
-          aria-pressed={decade === 'all'}
-          onClick={() => setDecade('all')}
-        >
-          All years
-        </button>
-        {DECADES.map((d) => (
-          <button
-            key={d}
-            type="button"
-            className="btn btn-ghost"
-            aria-pressed={decade === d}
-            onClick={() => setDecade(d)}
-          >
-            {`${d}s`}
+      <div className="stack-sm fade-up" style={{ marginBottom: 'var(--space-7)' }}>
+        <div className="chips" role="group" aria-label="Filtrer par époque">
+          <button type="button" className="chip" aria-pressed={isAll} onClick={() => setParams({})}>
+            Toutes les années
           </button>
-        ))}
+          {ERAS.map((e) => (
+            <button
+              key={e.id}
+              type="button"
+              className="chip"
+              aria-pressed={era?.id === e.id}
+              onClick={() => setParams({ era: String(e.id) })}
+            >
+              Époque {e.roman}
+            </button>
+          ))}
+        </div>
+        <div className="chips" role="group" aria-label="Filtrer par décennie">
+          {DECADES.map((d) => (
+            <button
+              key={d}
+              type="button"
+              className="chip"
+              aria-pressed={decade === d}
+              onClick={() => setParams({ decade: String(d) })}
+            >
+              {`Années ${d}`}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '0.85rem' }}>
-        {items.map((e) => (
-          <li key={e.id} className="panel" style={{ display: 'grid', gridTemplateColumns: '5rem 1fr', gap: '1rem' }}>
-            <div>
-              <div className="display" style={{ fontSize: '1.4rem' }}>
+      {items.length === 0 ? (
+        <p className="muted">Aucune œuvre pour cette période.</p>
+      ) : (
+        <ol className="timeline">
+          {items.map((e) => (
+            <li key={e.id} className={`timeline-item is-${e.classification}`}>
+              <span className="timeline-year" aria-hidden="true">
                 {e.year}
-              </div>
-              <span className={`badge badge-${e.classification}`}>
-                {e.classification === 'historical' ? 'Historical' : 'Speculative'}
               </span>
-            </div>
-            <div>
-              <h2 style={{ margin: '0 0 0.35rem', fontSize: '1.15rem' }}>
-                <Link to={`/exhibit/${e.id}`} style={{ color: 'inherit', textDecoration: 'none' }}>
-                  {e.title}
-                </Link>
-              </h2>
-              <p style={{ margin: 0, color: 'var(--muted)' }}>{e.shortDescription}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </section>
+              <span className="timeline-node" aria-hidden="true" />
+              <Link to={`/exhibit/${e.id}`} className="card card-interactive timeline-card">
+                <div className="frame">
+                  <Img src={e.image} fallback={e.imageFallback} alt="" loading="lazy" width={96} height={96} />
+                </div>
+                <div>
+                  <div className="meta">
+                    <span className="card-year">{e.year}</span>
+                    <ClassificationBadge value={e.classification} />
+                  </div>
+                  <h2>{e.title}</h2>
+                  <p>{e.shortDescription}</p>
+                </div>
+              </Link>
+            </li>
+          ))}
+        </ol>
+      )}
+    </>
   )
 }

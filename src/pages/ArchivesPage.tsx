@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Alert, EmptyState, FileDrop, PageHeader } from '../components/ui'
+import { IconArchive, IconArrowRight, IconDownload, IconRefresh, IconTrash } from '../components/ui/Icons'
 import { sessionRepository } from '../core/persistence/SessionRepository'
 import { sessionManager } from '../features/sessions/SessionManager'
 import type { SessionRecord } from '../types/session'
 
 export function ArchivesPage() {
   const [sessions, setSessions] = useState<SessionRecord[]>([])
-  const [message, setMessage] = useState<string | null>(null)
+  const [message, setMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
 
   async function refresh() {
     setSessions(await sessionRepository.listSessions())
@@ -20,9 +22,12 @@ export function ArchivesPage() {
     setMessage(null)
     try {
       await sessionManager.restoreSession(sessionId)
-      setMessage(`Restored local replica for ${sessionId}. Open Collaborate to continue.`)
+      setMessage({
+        tone: 'success',
+        text: `Réplique locale restaurée pour ${sessionId}. Ouvrez « Collaborer » pour continuer.`,
+      })
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : String(err))
+      setMessage({ tone: 'error', text: err instanceof Error ? err.message : String(err) })
     }
   }
 
@@ -37,61 +42,92 @@ export function ArchivesPage() {
   }
 
   async function importSession(file: File) {
-    await sessionRepository.importSession(file)
-    await refresh()
-    setMessage('Import complete. Session stored locally.')
+    try {
+      await sessionRepository.importSession(file)
+      await refresh()
+      setMessage({ tone: 'success', text: 'Import terminé. Session enregistrée localement.' })
+    } catch (err) {
+      setMessage({ tone: 'error', text: err instanceof Error ? err.message : String(err) })
+    }
   }
 
   async function remove(sessionId: string) {
+    // Confirmation ajoutée : la suppression locale est irréversible sans export.
+    if (!window.confirm('Supprimer la copie locale de cette session ? Sans export, elle sera perdue.')) return
     await sessionRepository.deleteSession(sessionId)
     await refresh()
   }
 
   return (
-    <section className="fade-up" style={{ display: 'grid', gap: '1rem' }}>
-      <h1 className="display" style={{ margin: 0 }}>
-        Local archives & recovery
-      </h1>
-      <p style={{ color: 'var(--muted)' }}>
-        Sessions live in your browser (IndexedDB). If every participant deletes local data and no
-        export exists, the session cannot be recovered — there is no central backup.
-      </p>
-      {message ? <p role="status">{message}</p> : null}
+    <>
+      <PageHeader
+        kicker="Réserves du musée"
+        title="Archives locales & récupération"
+        lead="Les sessions vivent dans votre navigateur (IndexedDB). Si tous les participants effacent leurs données sans export, la session ne peut pas être récupérée — il n'existe aucune sauvegarde centrale."
+      />
 
-      <label className="panel" style={{ display: 'grid', gap: '0.5rem' }}>
-        Import session backup
-        <input
-          type="file"
+      <div className="stack">
+        {message ? <Alert tone={message.tone}>{message.text}</Alert> : null}
+
+        <FileDrop
+          label="Importer une sauvegarde de session"
+          hint="Fichier .h2046.json exporté depuis cette page"
           accept="application/json,.json"
-          onChange={(e) => {
-            const file = e.target.files?.[0]
+          onFile={(file) => {
             if (file) void importSession(file)
           }}
         />
-      </label>
 
-      <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '0.75rem' }}>
-        {sessions.map((s) => (
-          <li key={s.sessionId} className="panel">
-            <strong>{s.roomName}</strong>
-            <div style={{ wordBreak: 'break-all', color: 'var(--muted)' }}>{s.sessionId}</div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.5rem' }}>
-              <button type="button" className="btn btn-primary" onClick={() => void restore(s.sessionId)}>
-                Restore
-              </button>
-              <Link className="btn btn-secondary" to={`/session/join?room=${encodeURIComponent(s.sessionId)}`}>
-                Open session
+        {sessions.length === 0 ? (
+          <EmptyState
+            icon={<IconArchive />}
+            title="Aucune session archivée"
+            action={
+              <Link className="btn btn-primary" to="/session">
+                Démarrer une visite <IconArrowRight />
               </Link>
-              <button type="button" className="btn btn-ghost" onClick={() => void exportSession(s.sessionId)}>
-                Export
-              </button>
-              <button type="button" className="btn btn-ghost" onClick={() => void remove(s.sessionId)}>
-                Delete local copy
-              </button>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
+            }
+          >
+            Les visites collaboratives que vous créez ou rejoignez apparaîtront ici.
+          </EmptyState>
+        ) : (
+          <ul className="archive-list stagger">
+            {sessions.map((s) => (
+              <li key={s.sessionId} className="card archive-item">
+                <span className="archive-icon" aria-hidden="true">
+                  <IconArchive />
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <h2>{s.roomName}</h2>
+                  <div className="archive-id">{s.sessionId}</div>
+                </div>
+                <div className="cluster">
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => void restore(s.sessionId)}>
+                    <IconRefresh /> Restaurer
+                  </button>
+                  <Link
+                    className="btn btn-secondary btn-sm"
+                    to={`/session/join?room=${encodeURIComponent(s.sessionId)}`}
+                  >
+                    Ouvrir
+                  </Link>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => void exportSession(s.sessionId)}>
+                    <IconDownload /> Exporter
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    onClick={() => void remove(s.sessionId)}
+                    aria-label={`Supprimer la copie locale de ${s.roomName}`}
+                  >
+                    <IconTrash />
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </>
   )
 }

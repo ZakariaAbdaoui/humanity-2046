@@ -1,33 +1,90 @@
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useEffect, useState } from 'react'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { BrandMark, IconClose, IconGamepad, IconMenu, IconMoon, IconSun } from '../components/ui/Icons'
 import { loadOrCreateIdentity } from '../core/persistence/identity'
+import { applyTheme, getTheme, type Theme } from '../utils/preferences'
 
-const links = [
-  { to: '/museum', label: 'Catalogue' },
-  { to: '/museum/post', label: 'Post' },
-  { to: '/timeline', label: 'Timeline' },
-  { to: '/session', label: 'Collaborate' },
+/** Ailes du musée — même ordre et mêmes routes que la version d'origine. */
+const LINKS = [
+  { to: '/museum', label: 'Catalogue', end: true },
+  { to: '/museum/post', label: 'Publier' },
+  { to: '/timeline', label: 'Chronologie' },
+  { to: '/session', label: 'Collaborer' },
   { to: '/archives', label: 'Archives' },
-  { to: '/accessibility', label: 'Accessibility' },
+  { to: '/accessibility', label: 'Accessibilité' },
+  // Nouvelle section : jeu de paires en solo (cartes photo du catalogue)
+  { to: '/memory', label: 'Jeu', game: true },
+  { to: '/game', label: 'Memoria 3D', game: true },
+]
+
+const FOOTER_EXPLORE = LINKS.slice(0, 3)
+const FOOTER_VISIT = [
+  { to: '/entrance', label: 'Prologue' },
+  { to: '/session', label: 'Visite collaborative' },
+  { to: '/memory', label: 'Jeu de paires' },
+  { to: '/game', label: 'Jeu MEMORIA 3D' },
+  { to: '/login', label: 'Profil local' },
 ]
 
 export function MuseumLayout() {
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
-    return (localStorage.getItem('h2046.theme') as 'dark' | 'light') || 'dark'
-  })
-  const [who, setWho] = useState('Guest')
+  const [theme, setTheme] = useState<Theme>(getTheme)
+  const [who, setWho] = useState('Invité')
+  const [menuOpen, setMenuOpen] = useState(false)
   const location = useLocation()
 
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme)
-    localStorage.setItem('h2046.theme', theme)
-  }, [theme])
+  useEffect(() => applyTheme(theme), [theme])
 
+  // Identité locale rafraîchie à chaque navigation (ex. après connexion).
   useEffect(() => {
     void loadOrCreateIdentity().then((id) => {
       setWho(id.mode === 'profile' && id.handle ? `@${id.handle}` : id.displayName)
     })
   }, [location.pathname])
+
+  // Changement de page : fermer le menu mobile (ajustement pendant le rendu,
+  // sans effet en cascade) puis remonter en haut de page.
+  const [prevPath, setPrevPath] = useState(location.pathname)
+  if (prevPath !== location.pathname) {
+    setPrevPath(location.pathname)
+    setMenuOpen(false)
+  }
+  useEffect(() => {
+    window.scrollTo({ top: 0 })
+  }, [location.pathname])
+
+  // Menu mobile : Échap pour fermer + blocage du défilement en arrière-plan.
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMenuOpen(false)
+    document.addEventListener('keydown', onKey)
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = ''
+    }
+  }, [menuOpen])
+
+  const initial = who.replace(/^@/, '').charAt(0).toUpperCase() || '?'
+  const nextTheme = theme === 'dark' ? 'Hall (clair)' : 'Salon (sombre)'
+
+  const navItems = (
+    <ul className="nav-list">
+      {LINKS.map((l) => (
+        <li key={l.to}>
+          <NavLink
+            to={l.to}
+            end={l.end}
+            className={({ isActive }) =>
+              ['nav-link', l.game ? 'nav-game' : '', isActive ? 'active' : ''].filter(Boolean).join(' ')
+            }
+          >
+            {l.game ? <IconGamepad width={16} height={16} /> : null}
+            {l.label}
+          </NavLink>
+        </li>
+      ))}
+    </ul>
+  )
 
   return (
     <>
@@ -37,79 +94,103 @@ export function MuseumLayout() {
         onFocus={(e) => e.currentTarget.classList.add('is-focused')}
         onBlur={(e) => e.currentTarget.classList.remove('is-focused')}
       >
-        Skip to content
+        Aller au contenu
       </a>
-      <header className="museum-shell" style={{ paddingTop: '1.25rem', paddingBottom: '1rem' }}>
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: '1rem',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <Link to="/" style={{ textDecoration: 'none', color: 'inherit' }}>
-            <div className="display" style={{ fontSize: '1.35rem' }}>
-              HUMANITY 2046
-            </div>
-            <div style={{ color: 'var(--muted)', fontSize: '0.85rem' }}>
-              Decentralized interactive museum
-            </div>
+
+      <header className="site-header">
+        <div className="container header-inner">
+          <Link to="/" className="brand" aria-label="HUMANITY 2046 — accueil">
+            <BrandMark className="brand-mark" />
+            <span>
+              <span className="brand-title">HUMANITY 2046</span>
+              <span className="brand-sub">Musée de la Mémoire</span>
+            </span>
           </Link>
-          <nav aria-label="Primary">
-            <ul
-              style={{
-                listStyle: 'none',
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: '0.75rem',
-                margin: 0,
-                padding: 0,
-              }}
-            >
-              {links.map((l) => (
-                <li key={l.to}>
-                  <NavLink
-                    to={l.to}
-                    style={({ isActive }) => ({
-                      textDecoration: 'none',
-                      color: isActive ? 'var(--accent)' : 'var(--ink)',
-                      fontWeight: isActive ? 600 : 500,
-                    })}
-                  >
-                    {l.label}
-                  </NavLink>
-                </li>
-              ))}
-            </ul>
+
+          <nav aria-label="Navigation principale" className="nav">
+            {navItems}
           </nav>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
-            <Link to="/login" className="btn btn-ghost" style={{ textDecoration: 'none' }}>
-              {who} · Login
+
+          <div className="header-actions">
+            <Link to="/login" className="user-chip" title="Profil local (facultatif)">
+              <span className="avatar" aria-hidden="true">
+                {initial}
+              </span>
+              <span className="user-chip-label">{who}</span>
             </Link>
             <button
               type="button"
-              className="btn btn-ghost"
+              className="icon-btn"
               onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-              aria-pressed={theme === 'light'}
+              aria-label={`Passer au thème ${nextTheme}`}
+              title={`Thème ${nextTheme}`}
             >
-              {theme === 'dark' ? 'Light gallery' : 'Dark gallery'}
+              {theme === 'dark' ? <IconSun /> : <IconMoon />}
+            </button>
+            <button
+              type="button"
+              className="icon-btn nav-toggle"
+              aria-expanded={menuOpen}
+              aria-controls="mobile-nav"
+              aria-label={menuOpen ? 'Fermer le menu' : 'Ouvrir le menu'}
+              onClick={() => setMenuOpen((v) => !v)}
+            >
+              {menuOpen ? <IconClose /> : <IconMenu />}
             </button>
           </div>
         </div>
       </header>
-      <main id="main" className="museum-shell" tabIndex={-1} style={{ paddingBottom: '3rem' }}>
-        <Outlet />
+
+      {/* Tiroir mobile : rendu en permanence pour l'animation, masqué via CSS (visibility). */}
+      <nav id="mobile-nav" aria-label="Navigation mobile" className={`mobile-nav ${menuOpen ? 'open' : ''}`}>
+        {navItems}
+      </nav>
+
+      <main id="main" className="site-main" tabIndex={-1}>
+        <div className="container">
+          <Outlet />
+        </div>
       </main>
-      <footer
-        className="museum-shell"
-        style={{ paddingBottom: '2rem', color: 'var(--muted)', fontSize: '0.85rem' }}
-      >
-        <p>
-          Collaborative data travels peer-to-peer via PeerJS/WebRTC. Speculative exhibits are clearly
-          labeled and are not historical facts.
-        </p>
+
+      <footer className="site-footer">
+        <div className="container footer-grid">
+          <div className="stack-sm">
+            <Link to="/" className="brand">
+              <BrandMark className="brand-mark" />
+              <span>
+                <span className="brand-title">HUMANITY 2046</span>
+                <span className="brand-sub">Nuit de l&apos;Info 2026</span>
+              </span>
+            </Link>
+            <p className="muted small" style={{ maxWidth: '26rem' }}>
+              Un musée local-first : les échanges collaboratifs voyagent en pair-à-pair via PeerJS / WebRTC,
+              sans serveur de collaboration au milieu.
+            </p>
+          </div>
+          <nav aria-label="Explorer">
+            <h2>Explorer</h2>
+            <ul>
+              {FOOTER_EXPLORE.map((l) => (
+                <li key={l.to}>
+                  <Link to={l.to}>{l.label}</Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <nav aria-label="Visiter">
+            <h2>Visiter</h2>
+            <ul>
+              {FOOTER_VISIT.map((l) => (
+                <li key={l.to + l.label}>
+                  <Link to={l.to}>{l.label}</Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        </div>
+        <div className="container footer-note">
+          Les œuvres spéculatives sont clairement signalées et ne sont pas présentées comme des faits historiques.
+        </div>
       </footer>
     </>
   )
