@@ -21,6 +21,19 @@ type StatusListener = (status: ConnectionStatus) => void
 type MessageListener = (fromPeerId: string, msg: ReturnType<typeof decodeIncoming>) => void
 
 /**
+ * Debug/demo switch: `?relay=1` in the URL or localStorage `h2046.forceRelay=1`
+ * forces all traffic through TURN — proves the relay works without a 2nd network.
+ */
+export function forceRelay(): boolean {
+  try {
+    if (new URLSearchParams(window.location.search).get('relay') === '1') return true
+    return localStorage.getItem('h2046.forceRelay') === '1'
+  } catch {
+    return false
+  }
+}
+
+/**
  * PeerJS options shared by the mesh peer and the room beacon. ICE servers come
  * from iceServers.ts (STUN + optional TURN); call loadIceServers() first.
  */
@@ -29,7 +42,10 @@ export function buildPeerOptions(overrides: PeerManagerOptions = {}): PeerOption
   const host = overrides.host ?? envHost
   return {
     debug: overrides.debug ?? 1,
-    config: { iceServers: getIceServers() },
+    config: {
+      iceServers: getIceServers(),
+      ...(forceRelay() ? { iceTransportPolicy: 'relay' as RTCIceTransportPolicy } : {}),
+    },
     ...(host
       ? {
           host,
@@ -475,7 +491,7 @@ export class PeerManager {
       status: this.status,
       lastError: this.lastError ?? null,
       signalingHost: (import.meta.env.VITE_PEER_HOST as string | undefined) || '0.peerjs.com',
-      ice: describeIceServers(),
+      ice: { ...describeIceServers(), relayOnly: forceRelay() },
     }
   }
 

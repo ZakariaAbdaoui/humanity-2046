@@ -141,10 +141,15 @@ Variables; `/api/turn` mints short-lived credentials so no secret ships in the b
 |---|---|
 | Cloudflare Realtime TURN (free tier) | `CF_TURN_KEY_ID`, `CF_TURN_API_TOKEN` |
 | Metered.ca (free tier) | `METERED_DOMAIN` (e.g. `yourapp.metered.live`), `METERED_API_KEY` |
+| Static credential (e.g. a Metered TURN credential) | `TURN_URLS` (comma-separated), `TURN_USERNAME`, `TURN_CREDENTIAL` |
 
 **Local dev / LAN demo** — put static credentials in `.env.local`
 (`VITE_TURN_URLS`, `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL`) or point
 `VITE_TURN_ENDPOINT` at a deployed `/api/turn`.
+
+**Prove the relay works without a second network:** open the session with
+`?relay=1` on both tabs (or set localStorage `h2046.forceRelay=1`). All traffic
+is then forced through TURN; the debug snapshot shows `ice.relayOnly: true`.
 
 ## 21. Testing results (actual)
 
