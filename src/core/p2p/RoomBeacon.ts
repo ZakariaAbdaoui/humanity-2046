@@ -1,6 +1,7 @@
 import { Peer, type DataConnection, type PeerOptions } from 'peerjs'
 import { watchConnectionHealth } from './connectionWatchdog'
 import { p2pDebug } from './debugLog'
+import { hasTurn } from './iceServers'
 
 /**
  * Room beacon — serverless rendezvous on top of PeerJS signaling.
@@ -284,7 +285,16 @@ export class RoomBeacon {
         resolve(ok)
       }
       const timer = setTimeout(() => {
-        p2pDebug('warn', 'RoomBeacon', 'Beacon link timed out')
+        const pc = conn.peerConnection as RTCPeerConnection | undefined
+        const state = pc?.connectionState ?? pc?.iceConnectionState ?? 'no-peer-connection'
+        p2pDebug(
+          'warn',
+          'RoomBeacon',
+          state === 'no-peer-connection' || state === 'new'
+            ? 'Beacon link timed out — room not found yet (wrong link, or the creator is offline)'
+            : `Beacon link timed out (ice=${state}) — WebRTC cannot reach the room holder.` +
+                (hasTurn() ? ' Check TURN credentials.' : ' No TURN relay configured: different networks / symmetric NAT need TURN.'),
+        )
         settle(false)
       }, MEMBER_OPEN_TIMEOUT_MS)
 

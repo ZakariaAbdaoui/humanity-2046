@@ -3,6 +3,7 @@ import type { ConnectionStatus, SessionStatus } from '../../types/session'
 import { createEnvelope, type Envelope } from '../../types/protocol'
 import { shouldInitiateConnection } from '../../utils/id'
 import { watchConnectionHealth } from './connectionWatchdog'
+import { describeIceServers, getIceServers, hasTurn, loadIceServers } from './iceServers'
 import { p2pDebug } from './debugLog'
 import { decodeIncoming, encodeBinaryFrame, encodeJsonMessage } from './framing'
 import { MessageRouter } from './MessageRouter'
@@ -20,39 +21,31 @@ type StatusListener = (status: ConnectionStatus) => void
 type MessageListener = (fromPeerId: string, msg: ReturnType<typeof decodeIncoming>) => void
 
 /**
- * STUN only by default (same as openshare.app: Cloudflare + Google). The old
- * public "openrelayproject" TURN credentials are dead and only slowed ICE down.
- * Optional TURN for strict NATs: VITE_TURN_URLS (comma-separated),
- * VITE_TURN_USERNAME, VITE_TURN_CREDENTIAL.
+ * Debug/demo switch: `?relay=1` in the URL or localStorage `h2046.forceRelay=1`
+ * forces all traffic through TURN — proves the relay works without a 2nd network.
  */
-function buildIceServers(): RTCIceServer[] {
-  const servers: RTCIceServer[] = [
-    { urls: 'stun:stun.cloudflare.com:3478' },
-    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
-  ]
-  const turnUrls = (import.meta.env.VITE_TURN_URLS as string | undefined)
-    ?.split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-  if (turnUrls?.length) {
-    servers.push({
-      urls: turnUrls,
-      username: import.meta.env.VITE_TURN_USERNAME as string | undefined,
-      credential: import.meta.env.VITE_TURN_CREDENTIAL as string | undefined,
-    })
+export function forceRelay(): boolean {
+  try {
+    if (new URLSearchParams(window.location.search).get('relay') === '1') return true
+    return localStorage.getItem('h2046.forceRelay') === '1'
+  } catch {
+    return false
   }
-  return servers
 }
 
-const ICE_SERVERS = buildIceServers()
-
-/** PeerJS options shared by the mesh peer and the room beacon. */
+/**
+ * PeerJS options shared by the mesh peer and the room beacon. ICE servers come
+ * from iceServers.ts (STUN + optional TURN); call loadIceServers() first.
+ */
 export function buildPeerOptions(overrides: PeerManagerOptions = {}): PeerOptions {
   const envHost = import.meta.env.VITE_PEER_HOST as string | undefined
   const host = overrides.host ?? envHost
   return {
     debug: overrides.debug ?? 1,
-    config: { iceServers: ICE_SERVERS },
+    config: {
+      iceServers: getIceServers(),
+      ...(forceRelay() ? { iceTransportPolicy: 'relay' as RTCIceTransportPolicy } : {}),
+    },
     ...(host
       ? {
           host,
@@ -103,11 +96,13 @@ export class PeerManager {
     this.opening.clear()
     this.setStatus('connecting')
 
+    await loadIceServers()
+    if (generation !== this.initGeneration) throw new Error('Superseded PeerJS init')
     const peerOptions = buildPeerOptions(options)
 
     p2pDebug('info', 'PeerManager', 'Initializing PeerJS', {
       host: peerOptions.host || '0.peerjs.com (cloud)',
-      iceServers: ICE_SERVERS.map((s) => s.urls),
+      ice: describeIceServers(),
       generation,
     })
 
@@ -263,8 +258,29 @@ export class PeerManager {
     }
     pc.addEventListener('iceconnectionstatechange', logIce)
     pc.addEventListener('icegatheringstatechange', logIce)
+    const localTypes = new Set<string>()
+    const remoteTypes = new Set<string>()
+    pc.addEventListener('icecandidate', (e) => {
+      const t = e.candidate?.type
+      if (t) localTypes.add(t)
+    })
     pc.addEventListener('connectionstatechange', () => {
       p2pDebug('info', 'ICE', `${remoteId} connectionState=${pc.connectionState}`)
+      if (pc.connectionState !== 'failed') return
+      void pc.getStats().then((stats) => {
+        stats.forEach((s) => {
+          if (s.type === 'remote-candidate' && s.candidateType) remoteTypes.add(s.candidateType)
+        })
+        this.lastError = hasTurn()
+          ? `ICE failed with ${remoteId} even with TURN — check TURN credentials/quotas`
+          : `ICE failed with ${remoteId}: no TURN relay configured. Devices on different networks or behind symmetric NAT / Wi-Fi client isolation need TURN (see README: TURN setup).`
+        p2pDebug('error', 'ICE', this.lastError, {
+          local: [...localTypes],
+          remote: [...remoteTypes],
+          ice: describeIceServers(),
+        })
+        this.emitStatus()
+      })
     })
     logIce()
   }
@@ -475,6 +491,7 @@ export class PeerManager {
       status: this.status,
       lastError: this.lastError ?? null,
       signalingHost: (import.meta.env.VITE_PEER_HOST as string | undefined) || '0.peerjs.com',
+      ice: { ...describeIceServers(), relayOnly: forceRelay() },
     }
   }
 
