@@ -66,6 +66,17 @@ export async function loadOrCreateIdentity(displayName?: string): Promise<LocalI
   return identity
 }
 
+export async function saveVisitorIdentity(userId: string, displayName: string): Promise<LocalIdentity> {
+  if (!/^v_[a-f0-9]{32}$/.test(userId)) throw new Error('Identité de visiteur invalide.')
+  const identity: LocalIdentity = {
+    userId, displayName: displayName.trim() || 'Visiteur-' + userId.slice(2, 8),
+    mode: 'visitor', avatarHue: parseInt(userId.slice(2, 6), 16) % 360,
+  }
+  await idbPut('identity', { key: IDENTITY_KEY, ...identity })
+  localStorage.setItem(LS_NAME, identity.displayName)
+  return identity
+}
+
 export async function continueAsGuest(displayName?: string): Promise<LocalIdentity> {
   const name = displayName?.trim() || `Visitor-${randomId(3).slice(0, 4)}`
   const identity: LocalIdentity = {

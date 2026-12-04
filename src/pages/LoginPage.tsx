@@ -11,10 +11,13 @@ import {
   type UserProfile,
 } from '../core/persistence/identity'
 
-type Tab = 'guest' | 'login' | 'register'
+import { VisitorLogin } from '../components/VisitorLogin'
+
+type Tab = 'visitor' | 'guest' | 'login' | 'register'
 
 const TABS: ReadonlyArray<readonly [Tab, string]> = [
   ['guest', 'Invité'],
+  ['visitor', 'Compte visiteur'],
   ['login', 'Connexion locale'],
   ['register', 'Créer un profil'],
 ]
@@ -33,7 +36,7 @@ export function LoginPage() {
 
   useEffect(() => {
     void loadOrCreateIdentity().then((id) => {
-      setCurrent(`${id.displayName}${id.mode === 'profile' && id.handle ? ` (@${id.handle})` : ' · invité'}`)
+      setCurrent(`${id.displayName}${id.mode === 'profile' && id.handle ? ` (@${id.handle})` : id.mode === 'visitor' ? ' · compte visiteur' : ' · invité'}`)
       setGuestName(id.displayName)
     })
     void listProfiles().then(setProfiles)
@@ -80,7 +83,7 @@ export function LoginPage() {
       <PageHeader
         kicker="Facultatif"
         title="Votre carte de visiteur"
-        lead="Tout reste sur cet appareil : aucun serveur de comptes. Entrez en invité ou créez un profil local, protégé par un code PIN si vous le souhaitez."
+        lead="Entrez en invité, utilisez un profil local ou retrouvez votre identité sur plusieurs appareils avec une clé privée."
       />
 
       <div className="stack fade-up">
@@ -123,6 +126,7 @@ export function LoginPage() {
             </form>
           ) : null}
 
+          {tab === 'visitor' && <VisitorLogin />}
           {tab === 'login' ? (
             <form className="form" onSubmit={onLogin}>
               <Field label="Identifiant">
@@ -188,7 +192,7 @@ export function LoginPage() {
 
         <div className="cluster" style={{ justifyContent: 'space-between' }}>
           <span className="meta">
-            <IconShield width={16} height={16} /> Données stockées localement
+            <IconShield width={16} height={16} /> Données de visite stockées localement
           </span>
           <Link to="/museum">Passer — voir le catalogue</Link>
         </div>

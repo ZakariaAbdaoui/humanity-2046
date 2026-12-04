@@ -23,7 +23,7 @@ export type LocalIdentity = {
   userId: string
   displayName: string
   avatarHue: number
-  mode: 'guest' | 'profile'
+  mode: 'guest' | 'profile' | 'visitor'
   handle?: string
 }
 

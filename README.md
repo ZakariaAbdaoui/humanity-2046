@@ -80,6 +80,8 @@ Session index + identity in IndexedDB; Yjs updates via `y-indexeddb`; export/imp
 | Discovery `:8787` | Stable `sessionId` ≠ volatile `peerId` |
 | IndexedDB | Local-first ownership |
 
+Optional visitor login uses a single stateless function, `POST /api/visitor-login`. It issues a random 256-bit private visitor key and verifies possession to restore the same public visitor ID across devices. Save the key privately. A lost key cannot be recovered or revoked. Guest access and existing local profiles work offline. Login restores identity only. Joining a room synchronizes its data over WebRTC. The login endpoint stores no accounts, receives no collaboration content, and grants no moderation or room privileges.
+
 No central DB for chat/game/exhibits.
 
 ## 16. Security & privacy limitations

@@ -22,7 +22,7 @@ const FOOTER_VISIT = [
   { to: '/entrance', label: 'Prologue' },
   { to: '/session', label: 'Visite collaborative' },
   { to: '/memory', label: 'Jeu de paires' },
-  { to: '/login', label: 'Profil local' },
+  { to: '/login', label: 'Profil visiteur' },
 ]
 
 export function MuseumLayout() {
@@ -121,7 +121,7 @@ export function MuseumLayout() {
           </nav>
 
           <div className="header-actions">
-            <Link to="/login" className="user-chip" title="Profil local (facultatif)">
+            <Link to="/login" className="user-chip" title="Profil visiteur (facultatif)">
               <span className="avatar" aria-hidden="true">
                 {initial}
               </span>
