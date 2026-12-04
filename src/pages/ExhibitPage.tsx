@@ -9,7 +9,10 @@ import { categoryLabel, eraForYear } from '../data/eras'
 
 import { receiptCount } from '../core/persistence/PublicCatalogue'
 
+import { setExhibitHidden, useHiddenExhibits } from '../data/hiddenExhibits'
+
 export function ExhibitPage() {
+  const hidden = useHiddenExhibits()
   const { id } = useParams()
   const [exhibit, setExhibit] = useState<Exhibit | null>(() => CATALOGUE.find((e) => e.id === id) ?? null)
   const [copies, setCopies] = useState(0)
@@ -38,6 +41,10 @@ export function ExhibitPage() {
     return () => window.removeEventListener('catalogue-change', refresh)
   }, [id])
 
+  if (id && hidden.has(id)) return <EmptyState icon={<IconSearch />} title="Œuvre masquée sur cet appareil"
+    action={<button className="btn btn-secondary" onClick={() => setExhibitHidden(id, false)}>Réafficher</button>}>
+    Votre préférence est enregistrée dans ce navigateur.
+  </EmptyState>
   if (loading) {
     return (
       <p className="muted" role="status">

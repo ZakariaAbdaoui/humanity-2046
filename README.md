@@ -185,3 +185,5 @@ This project was scaffolded as a **new** codebase. The previously opened `crypto
 ### Public catalogue distribution
 
 Publishing to the shared catalogue is selected by default. Uncheck it for a personal entry. Earlier local entries stay private. A separate WebRTC network discovers museum visitors through a PeerJS room beacon. Peers announce exhibit IDs, request missing entries, and acknowledge receipt after IndexedDB saves the copy. The exhibit page counts acknowledgements from currently connected peers. A later visitor can receive an exhibit from any online copy holder. When every holder is offline, distribution resumes when one returns. Public contributions are visitor-supplied and have no centralized moderation.
+
+[Guide de démonstration pour le jury AXOPEN](docs/guide-jury-axopen.md)

@@ -12,6 +12,8 @@ import {
 } from '../data/categoryStore'
 import { categoryLabel } from '../data/eras'
 
+import { setExhibitHidden, useHiddenExhibits } from '../data/hiddenExhibits'
+
 type ClassFilter = ExhibitClassification | 'all'
 
 const CLASS_FILTERS: Array<[ClassFilter, string]> = [
@@ -26,6 +28,7 @@ export function CataloguePage() {
   const [classification, setClassification] = useState<ClassFilter>('all')
   const [userPosts, setUserPosts] = useState<Exhibit[]>([])
   const [managerOpen, setManagerOpen] = useState(false)
+  const hidden = useHiddenExhibits()
   const deleted = useDeletedCategories()
 
   useEffect(() => {
@@ -36,7 +39,7 @@ export function CataloguePage() {
   }, [])
 
   // Publications locales + catalogue intégré, sans les catégories supprimées.
-  const all = useMemo(() => [...userPosts, ...CATALOGUE], [userPosts])
+  const all = [...userPosts.filter(post => !hidden.has(post.id)), ...CATALOGUE]
   const merged = useMemo(() => all.filter((e) => !deleted.includes(e.category)), [all, deleted])
   const activeCategories = CATEGORIES.filter((c) => !deleted.includes(c))
 
@@ -99,6 +102,12 @@ export function CataloguePage() {
         }
       />
 
+      {userPosts.some(post => hidden.has(post.id)) && <details className="card">
+        <summary>Œuvres masquées sur cet appareil</summary>
+        <ul>{userPosts.filter(post => hidden.has(post.id)).map(post => <li key={post.id}>
+          {post.title} <button className="btn btn-ghost btn-sm" onClick={() => setExhibitHidden(post.id, false)}>Réafficher</button>
+        </li>)}</ul>
+      </details>}
       <CategoryManager open={managerOpen} all={all} deleted={deleted} />
 
       <form className="card filter-bar fade-up" role="search" onSubmit={(e) => e.preventDefault()}>
@@ -157,6 +166,7 @@ export function CataloguePage() {
           {items.map((e) => (
             <li key={e.id}>
               <ExhibitCard exhibit={e} />
+              {'source' in e && <button className="btn btn-ghost btn-sm" aria-label={`Masquer sur cet appareil : ${e.title}`} onClick={() => setExhibitHidden(e.id, true)}>Masquer sur cet appareil</button>}
             </li>
           ))}
         </ul>
