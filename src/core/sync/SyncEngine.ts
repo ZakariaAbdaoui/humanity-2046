@@ -22,6 +22,7 @@ export class SyncEngine {
     }
     this.handle.doc.on('update', this.updateHandler)
 
+    this.updateHandler()
     return this.handle.doc
   }
 
@@ -51,6 +52,7 @@ export class SyncEngine {
 
   subscribeToState(observer: () => void): () => void {
     this.observers.add(observer)
+    observer()
     return () => this.observers.delete(observer)
   }
 

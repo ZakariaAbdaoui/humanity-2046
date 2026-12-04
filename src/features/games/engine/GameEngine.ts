@@ -33,7 +33,9 @@ export type MemoryPairInput = {
 
 export type MemoryGameState = {
   gameId: string
-  mode: 'cooperative'
+  mode: 'cooperative' | 'competitive'
+  players?: string[]
+  lastMiss?: string[]
   seed: string
   revision: number
   turn: number
@@ -82,6 +84,7 @@ export function deterministicShuffle<T>(items: T[], seed: string): T[] {
 export function createMemoryGame(input: {
   gameId: string
   seed: string
+  players?: string[]
   pairs: MemoryPairInput[]
   unlockedExhibitId?: string
 }): MemoryGameState {
@@ -105,7 +108,8 @@ export function createMemoryGame(input: {
   const shuffled = deterministicShuffle(sides, input.seed)
   return {
     gameId: input.gameId,
-    mode: 'cooperative',
+    mode: input.players ? 'competitive' : 'cooperative',
+    ...(input.players && { players: input.players }),
     seed: input.seed,
     revision: 0,
     turn: 0,
@@ -122,6 +126,7 @@ export function createMemoryGame(input: {
 
 export function validateMemoryAction(state: MemoryGameState, action: GameAction): boolean {
   if (action.gameId !== state.gameId) return false
+  if (state.players && (action.turn !== state.turn || action.roundId !== state.roundId || action.playerId !== state.players[state.turn % state.players.length])) return false
   if (action.expectedRevision !== state.revision) return false
   if (state.completed && action.type !== 'reset') return false
   if (action.type === 'flip') {
@@ -145,6 +150,7 @@ export function reduceMemoryAction(state: MemoryGameState, action: GameAction): 
       gameId: state.gameId,
       seed: `${state.seed}:r${state.revision + 1}`,
       pairs: uniquePairsFromState(state),
+      players: state.players,
       unlockedExhibitId: state.unlockedExhibitId,
     })
     rebuilt.revision = state.revision + 1
@@ -153,6 +159,7 @@ export function reduceMemoryAction(state: MemoryGameState, action: GameAction): 
 
   if (action.type === 'flip' && action.cardId) {
     const card = next.cards.find((c) => c.id === action.cardId)!
+    delete next.lastMiss
     card.faceUp = true
     next.flipped.push(card.id)
 
@@ -171,6 +178,7 @@ export function reduceMemoryAction(state: MemoryGameState, action: GameAction): 
         }
       } else {
         next.flipped = []
+        if (next.players) next.lastMiss = [aId, bId]
         a.faceUp = false
         b.faceUp = false
       }

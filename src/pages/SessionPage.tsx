@@ -83,7 +83,7 @@ export function SessionPage() {
       setContribs(sessionManager.getContribExhibits())
       const doc = syncEngine.getDoc()
       const raw = doc?.getMap('games').get('memory')
-      if (raw) setGame(raw as MemoryGameState)
+      setGame((raw as MemoryGameState | undefined) ?? null)
     })
   }, [handle])
 
@@ -190,11 +190,22 @@ export function SessionPage() {
     setContribImageAlt('')
   }
 
+  const roster = [...new Set([...(conn.peerId ? [conn.peerId] : []), ...conn.connectedPeerIds])].sort()
+  const canStart = roster.length >= 2 && roster[0] === conn.peerId
+  const players = game?.players ?? []
+  const activePlayer = game && players[game.turn % players.length]
+  const missingPlayer = players.some(id => !roster.includes(id))
+  function playerLabel(id: string) {
+    return `Joueur ${players.indexOf(id) + 1}${id === conn.peerId ? ' (vous)' : ''}`
+  }
+
   function startGame() {
-    const seed = handle?.sessionId ?? uuid()
+    if (!canStart) return
+    const seed = uuid()
     const state = createMemoryGame({
       gameId: `memory:${seed}`,
       seed,
+      players: roster,
       pairs: buildMemoryPairs(),
       unlockedExhibitId: 'soil-memory-banks-2046',
     })
@@ -205,11 +216,11 @@ export function SessionPage() {
   }
 
   function flipCard(cardId: string) {
-    if (!game || !userId) return
+    if (!game || !conn.peerId || missingPlayer) return
     const action: GameAction = {
       gameId: game.gameId,
       actionId: uuid(),
-      playerId: userId,
+      playerId: conn.peerId,
       type: 'flip',
       cardId,
       roundId: game.roundId,
@@ -220,6 +231,8 @@ export function SessionPage() {
     const result = reduceMemoryAction(game, action)
     if (!result.ok) return
     syncEngine.applyLocalOperation((doc) => {
+      const current = doc.getMap('games').get('memory') as MemoryGameState | undefined
+      if (current?.gameId !== game.gameId || current.revision !== game.revision) return
       doc.getMap('games').set('memory', result.state)
       if (result.state.completed && result.state.unlockedExhibitId) {
         doc.getArray('discoveries').push([
@@ -460,17 +473,17 @@ export function SessionPage() {
                 </div>
               </div>
 
-              {!game ? (
+              {!game || !players.length ? (
                 <EmptyState
                   icon={<IconGamepad />}
                   title="Une partie à plusieurs"
                   action={
-                    <button type="button" className="btn btn-primary" onClick={startGame}>
+                    <button type="button" className="btn btn-primary" onClick={startGame} disabled={!canStart}>
                       Lancer la partie
                     </button>
                   }
                 >
-                  Tous les visiteurs de la salle jouent sur le même plateau.
+                  Deux joueurs connectés au minimum. Le joueur 1 lance la partie. Chaque joueur retourne deux cartes par tour.
                 </EmptyState>
               ) : (
                 <div className="stack">
@@ -495,7 +508,12 @@ export function SessionPage() {
                     </div>
                   </div>
 
-                  <MemoryBoard game={game} onFlip={flipCard} />
+                  <p aria-live="polite">{game.completed
+                    ? 'Partie terminée. En tête : ' + players.filter(id => (game.scores[id] ?? 0) === Math.max(...players.map(p => game.scores[p] ?? 0))).map(playerLabel).join(', ')
+                    : missingPlayer ? 'Partie en pause : un joueur est déconnecté.' : 'À jouer : ' + playerLabel(activePlayer!)}</p>
+                  <ul>{players.map(id => <li key={id}>{playerLabel(id)} · {game.scores[id] ?? 0} point(s)</li>)}</ul>
+                  <MemoryBoard key={game.gameId} game={game} onFlip={flipCard} disabled={missingPlayer || activePlayer !== conn.peerId} />
+                  {(game.completed || missingPlayer) && canStart && <button type="button" className="btn" onClick={startGame}>Nouvelle partie</button>}
                 </div>
               )}
             </section>

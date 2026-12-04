@@ -12,7 +12,7 @@ Visitors explore a catalogue/timeline museum, then create or join a collaborativ
 
 - chat peer-to-peer
 - contribute shared future inventions
-- play a cooperative memory-card game
+- compete in a memory-card game with two flips per turn and individual scores
 - disconnect, restore from local storage, and merge with returning peers
 
 ## 2. National subject
@@ -36,7 +36,7 @@ See [`docs/challenge-compliance.md`](docs/challenge-compliance.md). Core rule: *
 | IndexedDB persistence (`y-indexeddb`) | Implemented |
 | P2P chat (via shared Yjs doc) | Implemented |
 | Shared exhibit contributions | Implemented |
-| Cooperative memory cards | Implemented |
+| Turn-based multiplayer memory cards | Implemented |
 | Local archives export/import | Implemented |
 | Accessibility settings + keyboard cards | Basic |
 | Multi-device jury demo measurements | Pending live run |
@@ -159,7 +159,7 @@ npm test
 
 Automated: protocol framing, message dedupe, deterministic shuffle, memory reducer validation.
 
-Manual multi-device WebRTC jury scenario: **to be executed and recorded** (not claimed until run).
+Three isolated Chrome profiles on one computer verified chat delivery, late-join catch-up, offline IndexedDB recovery, identical boards, and exclusive alternating turns. Physical multi-device WebRTC jury scenario: **to be executed and recorded** (not claimed until run).
 
 ## 22. Team responsibilities
 
@@ -167,7 +167,7 @@ See [`docs/team-contracts.md`](docs/team-contracts.md) and [`docs/backlog.md`](d
 
 ## 23. Live demonstration URL
 
-_Pending deployment._
+https://humanity-2046-ten.vercel.app
 
 ## 24. Licenses & acknowledgments
 

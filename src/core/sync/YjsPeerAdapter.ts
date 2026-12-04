@@ -22,8 +22,9 @@ export class YjsPeerAdapter {
   }
 
   start() {
-    const onUpdate = (update: Uint8Array, origin: unknown) => {
-      if (origin === 'remote') return
+    // Yjs emits updates only for newly integrated changes, including changes
+    // received through another peer in a partially connected room.
+    const onUpdate = (update: Uint8Array) => {
       const peerId = this.peerManager.getPeerId()
       if (!peerId) return
       const env = createEnvelope({

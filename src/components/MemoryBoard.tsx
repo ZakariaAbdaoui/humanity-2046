@@ -21,9 +21,11 @@ export function MemoryBoard({
   game,
   onFlip,
   columns,
+  disabled = false,
 }: {
   game: MemoryGameState
   onFlip: (cardId: string) => void
+  disabled?: boolean
   columns?: number
 }) {
   const [peek, setPeek] = useState<string[]>([])
@@ -33,11 +35,18 @@ export function MemoryBoard({
     if (timer.current) clearTimeout(timer.current)
   }, [])
 
+  useEffect(() => {
+    if (!game.lastMiss) return
+    setPeek(game.lastMiss)
+    const timeout = setTimeout(() => setPeek([]), PEEK_MS)
+    return () => { clearTimeout(timeout); setPeek([]) }
+  }, [game.lastMiss])
+
   function handle(cardId: string) {
     if (peek.length) return // un coup d'œil est en cours : on attend
     const first = game.flipped.length === 1 ? game.cards.find((c) => c.id === game.flipped[0]) : null
     const card = game.cards.find((c) => c.id === cardId)
-    if (first && card && first.pairId !== card.pairId) {
+    if (!game.players && first && card && first.pairId !== card.pairId) {
       setPeek([first.id, card.id])
       timer.current = setTimeout(() => {
         setPeek([])
@@ -67,7 +76,7 @@ export function MemoryBoard({
                 card.matched ? 'is-matched' : '',
                 peeking && peek[1] === card.id ? 'is-miss' : '',
               ].join(' ')}
-              disabled={revealed || game.completed}
+              disabled={disabled || peek.length > 0 || revealed || game.completed}
               onClick={() => handle(card.id)}
               aria-label={revealed ? `Carte ${index + 1} : photo de ${card.label}` : `Carte ${index + 1}, face cachée`}
             >
