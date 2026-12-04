@@ -1,5 +1,30 @@
 # HUMANITY 2046
 
+## Restitution du défi AXOPEN « Débranchez le serveur ! »
+
+- [Dépôt du code source](https://github.com/ZakariaAbdaoui/humanity-2046)
+- [Version hébergée du musée](https://humanity-2046-ten.vercel.app/)
+- [Parcours de démonstration pour le jury](docs/guide-jury-axopen.md)
+
+### Comment deux visiteurs échangent une œuvre ou un message
+
+**Dans une salle**, les navigateurs ouvrent des canaux de données WebRTC avec PeerJS. Un message de chat, une contribution ou un coup de jeu modifie un document Yjs local. Notre adaptateur transmet les modifications aux pairs connectés. À la connexion, les navigateurs comparent leurs vecteurs d’état pour retrouver les modifications manquantes. Ce choix permet à un visiteur de rejoindre une partie en cours et de conserver sa copie dans IndexedDB. [Adaptateur Yjs](src/core/sync/YjsPeerAdapter.ts)
+
+**Dans le catalogue public**, un navigateur annonce les identifiants des œuvres qu’il partage. Un autre navigateur demande uniquement les œuvres qui lui manquent, reçoit les fiches et les photos par WebRTC, puis confirme leur enregistrement dans IndexedDB. Cette méthode évite de renvoyer toutes les photos à chaque visite. Un nouvel arrivant peut obtenir une œuvre auprès de tout pair connecté qui en possède une copie. [Synchronisation du catalogue](src/core/persistence/PublicCatalogue.ts)
+
+### Pourquoi conserver quelques services réseau ?
+
+| Composant | Rôle dans le musée |
+|---|---|
+| Hébergement Vercel | Distribue le site compilé et ses ressources statiques. |
+| Découverte et signalisation PeerJS | La présence associe les salles aux identifiants de pairs. La signalisation aide les navigateurs à établir leurs connexions WebRTC. |
+| STUN et TURN | STUN aide à trouver un chemin direct. Si le réseau le nécessite, TURN relaie les paquets WebRTC chiffrés. Une fonction peut fournir les identifiants de connexion au relais. |
+| Connexion visiteur facultative | Une fonction sans base de comptes crée ou vérifie une clé privée pour retrouver une identité sur plusieurs appareils. |
+
+Le contenu collaboratif circule sur les canaux WebRTC. Les fonctions applicatives ne reçoivent ni les messages, ni les photos publiées, ni les coups de jeu. La disponibilité d’une publication dépend des pairs qui en conservent une copie. Le masquage d’une œuvre agit dans le navigateur du visiteur.
+
+**Vérification sur le site hébergé.** Deux navigateurs Chrome indépendants sur un même ordinateur ont échangé une œuvre, confirmé sa réception, envoyé des messages dans les deux sens et alterné deux tours de jeu. Le test entre un téléphone en données mobiles et un ordinateur en Wi-Fi reste à confirmer.
+
 Decentralized interactive museum for **Nuit de l'Info 2026**, answering the national subject (achievements 2006–2046) and the AXOPEN challenge **Débranchez le serveur !**.
 
 Collaborative chat, shared exhibits, game state, and CRDT updates travel over **PeerJS / WebRTC data channels**. A tiny discovery service only maps `sessionId → peerId` presence. Local replicas live in **IndexedDB**.
