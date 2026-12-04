@@ -142,6 +142,12 @@ export class PeerManager {
       }
       peer.on('open', onOpen)
       peer.on('error', onError)
+      // After open, onError is removed by cleanup(); keep logging later errors
+      // (e.g. peer-unavailable when dialing a beacon/peer that is gone).
+      peer.on('error', (err: Error & { type?: string }) => {
+        if (generation !== this.initGeneration || !peer.open) return
+        p2pDebug('warn', 'PeerManager', `Peer error (after open): ${err.type ?? ''} ${err.message}`)
+      })
       peer.on('connection', (conn) => {
         if (generation !== this.initGeneration) {
           conn.close()

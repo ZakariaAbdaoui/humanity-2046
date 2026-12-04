@@ -60,6 +60,28 @@ async function fetchEndpoint(): Promise<RTCIceServer[]> {
   }
 }
 
+/**
+ * One malformed URL (e.g. a truncated env value like "turn:host:80?") makes
+ * `new RTCPeerConnection()` throw for EVERY connection. Drop bad URLs instead,
+ * checking each with the browser's own ICE parser.
+ */
+function sanitize(servers: RTCIceServer[]): RTCIceServer[] {
+  const out: RTCIceServer[] = []
+  for (const s of servers) {
+    const good = urlsOf(s).filter((url) => {
+      try {
+        new RTCPeerConnection({ iceServers: [{ ...s, urls: url }] }).close()
+        return true
+      } catch (err) {
+        p2pDebug('error', 'ICE', `Ignoring invalid ICE server URL "${url}" — fix TURN_URLS / VITE_TURN_URLS`, String(err))
+        return false
+      }
+    })
+    if (good.length) out.push({ ...s, urls: good })
+  }
+  return out
+}
+
 /** Load (once per hour) and cache ICE servers. Never throws. */
 export function loadIceServers(): Promise<RTCIceServer[]> {
   if (loading) return loading
@@ -81,6 +103,8 @@ export function loadIceServers(): Promise<RTCIceServer[]> {
         source = 'stun-only'
       }
     }
+    current = sanitize(current)
+    if (current.length === 0) current = [...STUN]
     loadedAt = Date.now()
     if (!hasTurn()) {
       p2pDebug(

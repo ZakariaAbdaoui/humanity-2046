@@ -16,11 +16,15 @@
  */
 const DEFAULT_STUN = { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }
 
+// turn:host:port[?transport=udp|tcp] — rejects truncated values like "turn:host:80?"
+const ICE_URL = /^(stuns?|turns?):[^\s?,]+(\?transport=(udp|tcp))?$/
+
 function fromStatic(urls, username, credential) {
   const list = urls
     .split(',')
     .map((s) => s.trim())
-    .filter(Boolean)
+    .filter((u) => ICE_URL.test(u))
+  if (!list.length) throw new Error('TURN_URLS has no valid turn:/turns: URL')
   return [DEFAULT_STUN, { urls: list, username, credential }]
 }
 import { cors } from './_lib/store.js'
